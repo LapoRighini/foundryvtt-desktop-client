@@ -492,3 +492,38 @@ main { flex: 1; overflow: auto; padding: 26px 32px 32px; }
 .update-text small[hidden] { display: none; }
 .update-actions { display: flex; gap: 8px; }
 .update-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--muted); }
+
+/* ---------- export / import ---------- */
+
+.muted { color: var(--muted); font-size: 13px; }
+.empty-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.import-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.import-list li { display: flex; flex-direction: column; gap: 2px; padding: 9px 12px; border-bottom: 1px solid var(--border); }
+.import-list li:last-child { border-bottom: 0; }
+.import-name { display: flex; align-items: center; gap: 8px; }
+.import-list small { color: var(--faint); font-family: var(--mono); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.badge.warn { background: rgba(231, 195, 92, .14); color: var(--warn); }
+#import-pass[hidden], #export-pass[hidden] { display: none; }
+.drop-overlay {
+  position: fixed;
+  inset: 12px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--accent);
+  border-radius: 18px;
+  background: rgba(20, 16, 13, .82);
+  color: var(--accent-2);
+  font: 600 20px var(--serif);
+  pointer-events: none;
+}
+.drop-overlay[hidden] { display: none; }

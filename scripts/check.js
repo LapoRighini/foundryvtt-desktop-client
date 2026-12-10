@@ -143,3 +143,25 @@ assert.equal(upd.compareVersions('v1.1.2', '1.1.2'), 0);
 assert.equal(upd.compareVersions('1.10.0', '1.9.9'), 1);
 assert.equal(upd.compareVersions('1.2.0', '1.2.1'), -1);
 console.log('updater ok');
+
+const transfer = require('../src/main/transfer');
+const srv = [
+  { name: 'Campagna', url: 'https://f.example.com', username: 'Gandalf', autoLogin: true, allowInvalidCert: false, passwordEnc: 'x' },
+  { name: 'Altro', url: 'http://192.168.1.10:30000', username: '', autoLogin: false, allowInvalidCert: true }
+];
+const secretsOf = (s) => (s.name === 'Campagna' ? { password: 'mellon', adminKey: 'k3y' } : {});
+const plain = transfer.buildExport(srv, { appVersion: '1.3.0' });
+assert.ok(!plain.includes('mellon') && !plain.includes('secrets'));
+const withSecrets = transfer.buildExport(srv, { includeSecrets: true, passphrase: 'frase-lunga', secretsOf });
+assert.ok(!withSecrets.includes('mellon') && !withSecrets.includes('k3y'));
+assert.throws(() => transfer.buildExport(srv, { includeSecrets: true, passphrase: '123', secretsOf }), /shortPassphrase/);
+const parsed = transfer.parseImport(withSecrets, store.normalizeUrl);
+assert.equal(parsed.servers.length, 2);
+assert.equal(parsed.hasSecrets, true);
+assert.deepEqual(transfer.decryptSecrets(parsed.secretsBlob, 'frase-lunga')[0], { password: 'mellon', adminKey: 'k3y' });
+assert.throws(() => transfer.decryptSecrets(parsed.secretsBlob, 'sbagliata'), /badPassphrase/);
+assert.throws(() => transfer.parseImport('{"hello":1}', store.normalizeUrl), /badFile/);
+assert.throws(() => transfer.parseImport('{"format":"fvtt-desktop-client/servers","version":99,"servers":[]}', store.normalizeUrl), /newerFile/);
+assert.equal(transfer.parseImport('{"url":"foundry.example.com/join"}', store.normalizeUrl).servers[0].url, 'http://foundry.example.com');
+assert.equal(transfer.safeFileName('Campagna del giovedì / test'), 'Campagna-del-giovedi-test');
+console.log('transfer ok');

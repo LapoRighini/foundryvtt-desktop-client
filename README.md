@@ -22,6 +22,11 @@ Pick a world from your servers and play. The game runs on your computer, with it
 - Media files are served from disk immediately and checked against the server at most once a day. Code is checked once per session with a conditional request, so updated systems and modules are never stale. Pages, the API, socket.io and uploads always go to the server.
 - The space used is shown for each server, and can be freed from the menu.
 
+### Export and import servers
+- **Export** all servers (top bar) or a single one (server menu → *Export this server*) to a `.json` file: address, user name and options.
+- Passwords and administrator keys are left out by default. Tick *Include passwords and administrator key* to add them, encrypted with a passphrase (scrypt + AES-256-GCM): the same passphrase is needed to import them.
+- **Import** from the top bar, the empty start screen, or by dropping the file on the window. A preview lists each server as *new* or *update* (same address and user name); updating keeps the server's saved passwords, worlds and installed files.
+
 ### Automatic updates
 - Installed copies update themselves from the GitHub releases: the Windows installer and the AppImage download in the background and install when you close the app; `.deb` and `.pacman` packages download in the background and install from the world chooser (your system asks for the administrator password).
 - The portable Windows exe, the `tar.gz` archive and the AUR package can't replace themselves: the client tells you when a new release is out and opens its download page.

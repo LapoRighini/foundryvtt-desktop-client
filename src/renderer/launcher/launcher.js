@@ -19,6 +19,7 @@ const ICONS = {
   play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.2-6.5a1 1 0 0 0 0-1.8L9.5 4.6A1 1 0 0 0 8 5.5z"/></svg>',
   rocket: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15c-1.5 1.3-2 5-2 5s3.7-.5 5-2c.7-.8.7-2.1-.1-2.9a2.1 2.1 0 0 0-2.9-.1z"/><path d="M12 15 9 12a22 22 0 0 1 2-4A12.9 12.9 0 0 1 22 2c0 2.7-.8 7.5-6 11a22.4 22.4 0 0 1-4 2z"/><path d="M9 12H4s.6-3 2-4c1.6-1.1 5 0 5 0M12 15v5s3-.6 4-2c1.1-1.6 0-5 0-5"/></svg>',
   download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>',
+  upload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 21h14"/></svg>',
   disk: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/><path d="M6 16h.01M10 16h.01"/></svg>',
   setup: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 4v5"/></svg>'
 };
@@ -156,6 +157,7 @@ function showServerMenu(anchor, server) {
   const items = [
     menuButton('refresh', tr('refresh'), () => refreshStatus(server.id)),
     menuButton('setup', tr('openSetup'), () => api.openSetup(server.id)),
+    menuButton('download', tr('exportThis'), () => openExport([server])),
     el('hr'),
     menuButton('disk', tr('clearInstall'), async () => {
       await api.clearInstall(server.id);
@@ -314,6 +316,7 @@ function render() {
   list.replaceChildren(...servers.map(renderServer));
   $('#empty').hidden = servers.length > 0;
   list.hidden = servers.length === 0;
+  $('#btn-export').disabled = servers.length === 0;
 }
 
 function updateServer(id) {
@@ -496,6 +499,102 @@ function confirmDialog(text, okLabel) {
 }
 
 // ---------------------------------------------------------------------------
+// Export / import
+// ---------------------------------------------------------------------------
+
+let exportIds = null;
+
+function openExport(list) {
+  const chosen = list || servers;
+  if (!chosen.length) return;
+  exportIds = list ? list.map((s) => s.id) : null;
+  const form = $('#form-export');
+  form.reset();
+  $('#export-pass').hidden = true;
+  $('#export-error').textContent = '';
+  $('#export-title').textContent = chosen.length === 1
+    ? tr('exportTitleOne', { name: chosen[0].name })
+    : tr('exportTitleAll', { n: chosen.length });
+  $('#dlg-export').showModal();
+}
+
+async function submitExport(event) {
+  event.preventDefault();
+  const f = event.currentTarget.elements;
+  const result = await api.exportServers(exportIds, {
+    includeSecrets: f.includeSecrets.checked,
+    passphrase: f.passphrase.value,
+    passphraseRepeat: f.passphraseRepeat.value
+  });
+  if (result?.error) { $('#export-error').textContent = tr(result.error); return; }
+  if (result?.cancelled) return;
+  $('#dlg-export').close();
+  toast(tr(result.secrets ? 'exportedSecrets' : 'exported', { n: result.count, file: result.file }));
+}
+
+let importToken = null;
+
+async function startImport(filePath) {
+  const result = await api.importPick(filePath);
+  if (!result || result.cancelled) return;
+  if (result.error) { toast(tr(result.error)); return; }
+  importToken = result.token;
+  const form = $('#form-import');
+  form.reset();
+  $('#import-error').textContent = '';
+  $('#import-from').textContent = tr('importFrom', { file: result.file });
+  $('#import-list').replaceChildren(...result.servers.map((s) => el('li', {}, [
+    el('div', { class: 'import-name' }, [
+      el('strong', { text: s.name }),
+      el('span', { class: `badge${s.update ? ' warn' : ''}`, text: tr(s.update ? 'importUpdate' : 'importNew') })
+    ]),
+    el('small', { text: s.username ? `${s.url} · ${s.username}` : s.url })
+  ])));
+  $('#import-pass').hidden = !result.hasSecrets;
+  $('#dlg-import').showModal();
+  if (result.hasSecrets) form.elements.passphrase.focus();
+}
+
+async function submitImport(event) {
+  event.preventDefault();
+  const f = event.currentTarget.elements;
+  const result = await api.importApply(importToken, { passphrase: f.passphrase.value });
+  if (result?.error) {
+    $('#import-error').textContent = tr(result.error);
+    if (result.error === 'badPassphrase') f.passphrase.select();
+    return;
+  }
+  $('#dlg-import').close();
+  toast(result.secretsSkipped ? tr('importedNoSecrets') : tr('imported', { added: result.added, updated: result.updated }));
+  await loadServers();
+}
+
+function wireDragAndDrop() {
+  const overlay = $('#drop-overlay');
+  let depth = 0;
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  document.addEventListener('dragenter', (e) => {
+    if (!hasFiles(e) || document.querySelector('dialog[open]')) return;
+    depth += 1;
+    overlay.hidden = false;
+  });
+  document.addEventListener('dragleave', () => {
+    depth = Math.max(0, depth - 1);
+    if (!depth) overlay.hidden = true;
+  });
+  document.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+  document.addEventListener('drop', (e) => {
+    e.preventDefault();
+    depth = 0;
+    overlay.hidden = true;
+    const file = e.dataTransfer?.files?.[0];
+    if (!file || document.querySelector('dialog[open]')) return;
+    const filePath = api.pathForFile(file);
+    if (filePath) startImport(filePath);
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Updates
 // ---------------------------------------------------------------------------
 
@@ -571,6 +670,16 @@ function wire() {
     }
   });
   api.onRefresh(loadServers);
+  $('#btn-import').addEventListener('click', () => startImport());
+  $('#btn-import-empty').addEventListener('click', () => startImport());
+  $('#btn-export').addEventListener('click', () => openExport(null));
+  $('#form-export').addEventListener('submit', submitExport);
+  $('#form-import').addEventListener('submit', submitImport);
+  $('#form-export').elements.includeSecrets.addEventListener('change', (e) => {
+    $('#export-pass').hidden = !e.currentTarget.checked;
+    if (e.currentTarget.checked) $('#form-export').elements.passphrase.focus();
+  });
+  wireDragAndDrop();
   api.onUpdaterState(renderUpdate);
   $('#btn-update-check').addEventListener('click', async (e) => {
     e.currentTarget.disabled = true;

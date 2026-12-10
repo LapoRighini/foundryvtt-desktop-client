@@ -21,6 +21,8 @@ const netUtils = require('./net-utils');
 const { GameCache, setReporter } = require('./game-cache');
 const worldAdmin = require('./world-admin');
 const updates = require('./updater');
+const transfer = require('./transfer');
+const crypto = require('node:crypto');
 
 const { t } = i18n;
 const SRC = path.join(__dirname, '..');
@@ -881,6 +883,113 @@ function registerIpc() {
   ipcMain.handle('updater:check', guard(() => updates.check()));
   ipcMain.handle('updater:download', guard(() => updates.download()));
   ipcMain.handle('updater:install', guard(() => updates.install()));
+
+  // ---- export / import of servers --------------------------------------
+  const pendingImports = new Map();
+
+  ipcMain.handle('servers:export', guard(async (ids, opts = {}) => {
+    const all = store.listServers();
+    const chosen = Array.isArray(ids) && ids.length ? all.filter((s) => ids.includes(s.id)) : all;
+    if (!chosen.length) return { error: 'emptyFile' };
+    if (opts.includeSecrets && opts.passphrase !== opts.passphraseRepeat) return { error: 'passphraseMismatch' };
+    let content;
+    try {
+      content = transfer.buildExport(chosen, {
+        appVersion: app.getVersion(),
+        includeSecrets: Boolean(opts.includeSecrets),
+        passphrase: String(opts.passphrase || ''),
+        secretsOf: (s) => ({ password: decryptPassword(s.passwordEnc), adminKey: decryptPassword(s.adminKeyEnc) })
+      });
+    } catch (err) {
+      return { error: err.message };
+    }
+    const date = new Date().toISOString().slice(0, 10);
+    const defaultName = chosen.length === 1
+      ? `${transfer.safeFileName(chosen[0].name)}.fvtt-servers.json`
+      : `fvtt-servers-${date}.json`;
+    let filePath = process.env.FVTT_TEST_SAVE_PATH;
+    if (!filePath) {
+      const res = await dialog.showSaveDialog(launcher, {
+        title: t('exportFileTitle'),
+        defaultPath: path.join(app.getPath('documents'), defaultName),
+        filters: [{ name: t('fileFilterServers'), extensions: ['json'] }]
+      });
+      if (res.canceled || !res.filePath) return { cancelled: true };
+      filePath = res.filePath;
+    }
+    await fs.promises.writeFile(filePath, content, { mode: 0o600 });
+    return { ok: true, count: chosen.length, file: path.basename(filePath), secrets: content.includes('"secrets"') };
+  }));
+
+  ipcMain.handle('servers:import-pick', guard(async (droppedPath) => {
+    let filePath = droppedPath || process.env.FVTT_TEST_OPEN_PATH;
+    if (!filePath) {
+      const res = await dialog.showOpenDialog(launcher, {
+        title: t('importTitle'),
+        properties: ['openFile'],
+        filters: [{ name: t('fileFilterServers'), extensions: ['json'] }, { name: '*', extensions: ['*'] }]
+      });
+      if (res.canceled || !res.filePaths?.length) return { cancelled: true };
+      filePath = res.filePaths[0];
+    }
+    try {
+      const stat = await fs.promises.stat(filePath);
+      if (!stat.isFile() || stat.size > 2 * 1024 * 1024) return { error: 'badFile' };
+      const parsed = transfer.parseImport(await fs.promises.readFile(filePath, 'utf8'), store.normalizeUrl);
+      const existing = store.listServers();
+      const token = crypto.randomUUID();
+      pendingImports.set(token, parsed);
+      return {
+        token,
+        file: path.basename(filePath),
+        hasSecrets: parsed.hasSecrets,
+        servers: parsed.servers.map((s) => ({
+          name: s.name,
+          url: s.url,
+          username: s.username,
+          update: existing.some((e) => e.url === s.url && e.username === s.username)
+        }))
+      };
+    } catch (err) {
+      return { error: ['newerFile', 'emptyFile'].includes(err.message) ? err.message : 'badFile' };
+    }
+  }));
+
+  ipcMain.handle('servers:import-apply', guard(async (token, opts = {}) => {
+    const parsed = pendingImports.get(token);
+    if (!parsed) return { error: 'badFile' };
+    let secrets = null;
+    if (parsed.hasSecrets && opts.passphrase) {
+      try {
+        secrets = transfer.decryptSecrets(parsed.secretsBlob, String(opts.passphrase));
+      } catch (err) {
+        return { error: err.message === 'badPassphrase' ? 'badPassphrase' : 'badFile' };
+      }
+    }
+    const canStore = storageInfo().available;
+    let added = 0;
+    let updated = 0;
+    let secretsSkipped = false;
+    for (const s of parsed.servers) {
+      const existing = store.listServers().find((e) => e.url === s.url && e.username === s.username);
+      const sec = (Array.isArray(secrets) && secrets[s.index]) || {};
+      if ((sec.password || sec.adminKey) && !canStore) secretsSkipped = true;
+      store.upsertServer({
+        ...(existing || {}),
+        id: existing?.id,
+        name: s.name,
+        url: s.url,
+        username: s.username,
+        autoLogin: s.autoLogin,
+        allowInvalidCert: s.allowInvalidCert,
+        passwordEnc: sec.password && canStore ? encryptPassword(sec.password) : existing?.passwordEnc || null,
+        adminKeyEnc: sec.adminKey && canStore ? encryptPassword(sec.adminKey) : existing?.adminKeyEnc || null
+      });
+      if (existing) updated += 1; else added += 1;
+    }
+    pendingImports.delete(token);
+    return { ok: true, added, updated, secretsSkipped };
+  }));
 
   ipcMain.handle('app:relaunch', guard(() => {
     app.relaunch();

@@ -19,6 +19,8 @@
     </div>
     <div class="topbar-actions">
       <button class="btn ghost icon-only" id="btn-refresh" data-i18n-title="refresh" type="button"></button>
+      <button class="btn ghost" id="btn-import" type="button"><span class="ico" data-icon="upload"></span><span data-i18n="import"></span></button>
+      <button class="btn ghost" id="btn-export" type="button"><span class="ico" data-icon="download"></span><span data-i18n="export"></span></button>
       <button class="btn ghost icon-only" id="btn-settings" data-i18n-title="settings" type="button"></button>
       <button class="btn primary" id="btn-add" type="button"><span class="ico" data-icon="plus"></span><span data-i18n="addServer"></span></button>
     </div>
@@ -37,7 +39,10 @@
       <img src="../../assets/icon.png" alt="" width="96" height="96">
       <h3 data-i18n="noServersTitle"></h3>
       <p data-i18n="noServersText"></p>
-      <button class="btn primary" id="btn-add-empty" type="button"><span class="ico" data-icon="plus"></span><span data-i18n="addServer"></span></button>
+      <div class="empty-actions">
+        <button class="btn primary" id="btn-add-empty" type="button"><span class="ico" data-icon="plus"></span><span data-i18n="addServer"></span></button>
+        <button class="btn" id="btn-import-empty" type="button"><span class="ico" data-icon="upload"></span><span data-i18n="importServers"></span></button>
+      </div>
     </section>
   </main>
 
@@ -188,6 +193,56 @@
       </div>
     </form>
   </dialog>
+
+  <!-- Export -->
+  <dialog id="dlg-export" class="modal">
+    <form id="form-export" method="dialog" novalidate>
+      <h3 id="export-title"></h3>
+      <p class="muted" data-i18n="exportIntro"></p>
+      <label class="check">
+        <input type="checkbox" name="includeSecrets">
+        <span><span data-i18n="exportSecrets"></span><small class="hint" data-i18n="exportSecretsHint"></small></span>
+      </label>
+      <div class="row-2" id="export-pass" hidden>
+        <label class="field">
+          <span data-i18n="passphrase"></span>
+          <input name="passphrase" type="password" autocomplete="new-password">
+        </label>
+        <label class="field">
+          <span data-i18n="passphraseRepeat"></span>
+          <input name="passphraseRepeat" type="password" autocomplete="new-password">
+        </label>
+      </div>
+      <p class="form-error" id="export-error" role="alert"></p>
+      <div class="actions">
+        <button class="btn ghost" type="button" data-close data-i18n="cancel"></button>
+        <button class="btn primary" type="submit" data-i18n="export"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Import -->
+  <dialog id="dlg-import" class="modal">
+    <form id="form-import" method="dialog" novalidate>
+      <h3 data-i18n="importTitle"></h3>
+      <p class="muted" id="import-from"></p>
+      <ul class="import-list" id="import-list"></ul>
+      <div id="import-pass" hidden>
+        <label class="field">
+          <span data-i18n="passphrase"></span>
+          <input name="passphrase" type="password" autocomplete="off">
+        </label>
+        <small class="hint" data-i18n="importSecretsHint"></small>
+      </div>
+      <p class="form-error" id="import-error" role="alert"></p>
+      <div class="actions">
+        <button class="btn ghost" type="button" data-close data-i18n="cancel"></button>
+        <button class="btn primary" type="submit" data-i18n="importDo"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="drop-overlay" class="drop-overlay" hidden><span data-i18n="dropHint"></span></div>
 
   <!-- Confirm -->
   <dialog id="dlg-confirm" class="modal small">
