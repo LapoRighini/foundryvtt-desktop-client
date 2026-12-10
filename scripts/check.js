@@ -65,3 +65,17 @@ i18n.setLocale('it');
 const missing = it.filter((k) => i18n.t(k) === k);
 assert.deepEqual(missing, [], `missing strings: ${missing.join(', ')}`);
 console.log('i18n ok');
+
+const cache = require('../src/main/game-cache');
+assert.equal(cache.kindOf('image/webp', '/maps/a.webp'), 'media');
+assert.equal(cache.kindOf('audio/ogg; codecs=opus', '/music/a.ogg'), 'media');
+assert.equal(cache.kindOf('application/octet-stream', '/models/a.glb'), 'media');
+assert.equal(cache.kindOf('application/octet-stream', '/data/a.db'), null);
+assert.equal(cache.kindOf('application/javascript; charset=utf-8', '/scripts/foundry.mjs'), 'code');
+assert.equal(cache.kindOf('text/html', '/systems/dnd5e/templates/sheet.hbs'), 'code');
+assert.equal(cache.kindOf('text/html', '/game'), null);
+assert.deepEqual(cache.parseRange('bytes=100-199', 1000), { start: 100, end: 199 });
+assert.deepEqual(cache.parseRange('bytes=900-', 1000), { start: 900, end: 999 });
+assert.deepEqual(cache.parseRange('bytes=-100', 1000), { start: 900, end: 999 });
+assert.equal(cache.parseRange('bytes=2000-', 1000), 'invalid');
+console.log('game-cache ok');

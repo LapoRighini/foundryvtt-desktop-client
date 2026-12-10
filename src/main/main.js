@@ -16,6 +16,8 @@ const path = require('node:path');
 const store = require('./store');
 const i18n = require('./i18n');
 const netUtils = require('./net-utils');
+const { GameCache } = require('./game-cache');
+const worldAdmin = require('./world-admin');
 
 const { t } = i18n;
 const SRC = path.join(__dirname, '..');
@@ -55,8 +57,11 @@ app.userAgentFallback = netUtils.stripUserAgent(app.userAgentFallback, app.getNa
 // ---------------------------------------------------------------------------
 
 let launcher = null;
-/** @type {Map<number, {win: BrowserWindow, serverId: string, attempts: number[]}>} */
+/** @type {Map<number, {win: BrowserWindow, serverId: string, attempts: number[], install: object|null}>} */
 const games = new Map();
+/** @type {Map<string, GameCache>} one local installation per server */
+const caches = new Map();
+const handledPartitions = new Set();
 let quitting = false;
 
 // ---------------------------------------------------------------------------
@@ -104,8 +109,59 @@ function decryptPassword(enc) {
 }
 
 function publicServer(s) {
-  const { passwordEnc, ...rest } = s;
-  return { ...rest, hasPassword: Boolean(passwordEnc) };
+  const { passwordEnc, adminKeyEnc, ...rest } = s;
+  return { ...rest, hasPassword: Boolean(passwordEnc), hasAdminKey: Boolean(adminKeyEnc) };
+}
+
+// ---------------------------------------------------------------------------
+// Sessions and local installation
+// ---------------------------------------------------------------------------
+
+function cacheFor(server) {
+  let cache = caches.get(server.id);
+  if (!cache) {
+    cache = new GameCache({
+      dir: path.join(app.getPath('userData'), 'game-data', server.id),
+      baseUrl: server.url,
+      session: netUtils.sessionFor(server)
+    });
+    caches.set(server.id, cache);
+  } else {
+    cache.setBase(server.url);
+  }
+  return cache;
+}
+
+/** Permissions, certificates and, if enabled, the local installation handler. */
+function prepareSession(server) {
+  const ses = netUtils.configureSession(server, app.getName());
+  const partition = netUtils.partitionFor(server);
+  const wanted = store.getSettings().localInstall;
+  if (wanted && !handledPartitions.has(partition)) {
+    const handler = (req) => {
+      const current = store.getServer(server.id);
+      return current ? cacheFor(current).handle(req) : fetchPassthrough(ses, req);
+    };
+    ses.protocol.handle('https', handler);
+    ses.protocol.handle('http', handler);
+    handledPartitions.add(partition);
+  } else if (!wanted && handledPartitions.has(partition)) {
+    ses.protocol.unhandle('https');
+    ses.protocol.unhandle('http');
+    handledPartitions.delete(partition);
+  }
+  if (wanted) cacheFor(server);
+  return ses;
+}
+
+function fetchPassthrough(ses, req) {
+  return require('./game-cache').passthrough(ses, req);
+}
+
+function formatBytes(n) {
+  if (!n) return '0 MB';
+  if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(1)} GB`;
+  return `${Math.max(0.1, n / 1024 ** 2).toFixed(1)} MB`;
 }
 
 // ---------------------------------------------------------------------------
@@ -213,22 +269,28 @@ function serverOfWindow(win) {
   return ctx ? store.getServer(ctx.serverId) : null;
 }
 
-function openGame(serverId) {
+/**
+ * Opens (or focuses) the game window of a server.
+ * opts.worldId: make sure that world is running first (needs the admin key).
+ * opts.path: page to open instead of the server root (e.g. '/setup').
+ */
+function openGame(serverId, opts = {}) {
   const server = store.getServer(serverId);
   if (!server) return { error: 'notFound' };
 
-  // Already open? Just focus it.
   for (const ctx of games.values()) {
     if (ctx.serverId === serverId && !ctx.win.isDestroyed()) {
       if (ctx.win.isMinimized()) ctx.win.restore();
       ctx.win.show();
       ctx.win.focus();
       if (launcher && !launcher.isDestroyed()) launcher.hide();
+      if (opts.worldId) driveToWorld(ctx.win, server, opts.worldId);
+      else if (opts.path) ctx.win.loadURL(`${server.url}${opts.path}`);
       return { ok: true };
     }
   }
 
-  netUtils.configureSession(server, app.getName());
+  prepareSession(server);
   store.markUsed(serverId);
 
   const state = restoreBounds('game', { width: 1600, height: 900, maximized: true });
@@ -255,7 +317,8 @@ function openGame(serverId) {
   });
   win.removeMenu();
   const winId = win.id; // don't touch `win` after it's destroyed
-  games.set(winId, { win, serverId, attempts: [] });
+  const ctx = { win, serverId, attempts: [], install: null, readyWatch: 0, driving: false };
+  games.set(winId, ctx);
   trackBounds(win, 'game');
 
   const wc = win.webContents;
@@ -307,7 +370,7 @@ function openGame(serverId) {
   });
 
   wc.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
-    if (!isMainFrame || code === -3 /* ABORTED */) return;
+    if (!isMainFrame || code === -3 /* ABORTED */ || ctx.driving) return;
     showLoadError(win, url || server.url, `${description} (${code})`);
   });
 
@@ -316,13 +379,190 @@ function openGame(serverId) {
     showLoadError(win, server.url, `Renderer: ${details.reason}`);
   });
 
+  // Once the world is loaded: remember it and install its files locally.
+  wc.on('did-finish-load', () => {
+    const current = store.getServer(serverId);
+    if (current && worldAdmin.screenOf(win, current.url) === 'game') watchGameReady(ctx);
+  });
+
   win.on('closed', () => {
+    if (ctx.install) ctx.install.cancelled = true;
     games.delete(winId);
     if (!quitting && games.size === 0) showLauncher();
   });
 
-  win.loadURL(`${server.url}/`);
+  if (opts.worldId) {
+    win.loadURL(`${server.url}/join`).catch(() => {});
+    win.once('ready-to-show', () => driveToWorld(win, server, opts.worldId));
+  } else {
+    win.loadURL(`${server.url}${opts.path || '/'}`);
+  }
   return { ok: true };
+}
+
+/** Closes the running world if needed and launches `worldId` in this window. */
+async function driveToWorld(win, server, worldId) {
+  const ctx = gameContext(win);
+  if (!ctx || ctx.driving) return;
+  ctx.driving = true;
+  // No auto-login into the old world while we pass through its join page.
+  ctx.suppressAutoLogin = true;
+  try {
+    const status = await netUtils.fetchStatus(server, app.getName());
+    if (!status.online) throw new worldAdmin.AdminError('unreachable', status.error);
+    await worldAdmin.launchWorld(win, {
+      baseUrl: server.url,
+      adminKey: decryptPassword(server.adminKeyEnc),
+      worldId,
+      activeWorld: status.active ? status.world : null,
+      onWorlds: (list) => { if (list.length) store.setSetupWorlds(server.id, list); },
+      onStep: (step) => {
+        if (process.env.FVTT_DEBUG) console.log('[launch]', step, win.webContents.getURL());
+        if (step === 'launching') ctx.suppressAutoLogin = false;
+        if (!win.isDestroyed()) win.setTitle(`${t(`launchStep_${step}`)} · ${server.name}`);
+      }
+    });
+  } catch (err) {
+    if (process.env.FVTT_DEBUG) console.log('[launch] failed', err.code, err.detail, err.stack);
+    if (win.isDestroyed() || err.code === 'cancelled') return;
+    const code = err.code || 'launchFailed';
+    dialog.showMessageBox(win, {
+      type: 'warning',
+      title: t('launchFailedTitle'),
+      message: t('launchFailedTitle'),
+      detail: `${t(`adminError_${code}`) || code}${err.detail ? `\n\n${err.detail}` : ''}`,
+      buttons: ['OK'],
+      noLink: true
+    });
+  } finally {
+    ctx.driving = false;
+    ctx.suppressAutoLogin = false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// In-game integration: world info, local installation of the world's files
+// ---------------------------------------------------------------------------
+
+const PAGE_HELPERS = `(() => {
+  if (window.__fvttClient) return true;
+  let note = null;
+  window.__fvttClient = {
+    progress(label, pct) {
+      try {
+        if (!note && globalThis.ui?.notifications?.info) {
+          try { note = ui.notifications.info(label, { progress: true }); } catch { note = null; }
+          if (note && typeof note.update !== 'function') note = 'plain';
+        }
+        if (note && note !== 'plain') { note.update({ pct, message: label }); return; }
+        const SN = globalThis.foundry?.applications?.ui?.SceneNavigation ?? globalThis.SceneNavigation;
+        if (SN?.displayProgressBar) SN.displayProgressBar({ label, pct: Math.round(pct * 100) });
+      } catch { /* old or changed API: no progress bar */ }
+    },
+    done(message) {
+      try {
+        if (note && note !== 'plain') note.update({ pct: 1, message });
+        else globalThis.ui?.notifications?.info?.(message);
+      } catch { /* ignore */ }
+      note = null;
+    }
+  };
+  return true;
+})()`;
+
+// Every file the world's documents point at: scenes, tokens, tiles, actors,
+// items, journals, playlists, cards, tables, macros, user avatars.
+const COLLECT_ASSETS = `(() => {
+  const urls = new Set();
+  const add = (p) => {
+    if (typeof p !== 'string' || !p || p.includes('*') || /^(data|blob):/.test(p)) return;
+    try { const u = new URL(p, document.baseURI); if (u.origin === location.origin) urls.add(u.href); } catch {}
+  };
+  const each = (c, fn) => { try { for (const d of (c?.contents ?? c ?? [])) { try { fn(d); } catch {} } } catch {} };
+  each(game.scenes, (s) => {
+    add(s.background?.src ?? s.img); add(s.foreground); add(s.thumb);
+    each(s.tiles, (t) => add(t.texture?.src ?? t.img));
+    each(s.tokens, (t) => add(t.texture?.src ?? t.img));
+    each(s.drawings, (d) => add(d.texture));
+    each(s.notes, (n) => add(n.texture?.src ?? n.icon));
+    each(s.sounds, (a) => add(a.path));
+  });
+  each(game.actors, (a) => { add(a.img); add(a.prototypeToken?.texture?.src); each(a.items, (i) => add(i.img)); });
+  each(game.items, (i) => add(i.img));
+  each(game.journal, (j) => { add(j.img); each(j.pages, (p) => { add(p.src); add(p.image?.src ?? null); }); });
+  each(game.playlists, (p) => each(p.sounds, (s) => add(s.path)));
+  each(game.macros, (m) => add(m.img));
+  each(game.cards, (c) => { add(c.img); each(c.cards, (k) => { add(k.img); (k.faces ?? []).forEach((f) => add(f.img)); add(k.back?.img); }); });
+  each(game.tables, (t) => { add(t.img); each(t.results, (r) => add(r.img)); });
+  each(game.users, (u) => add(u.avatar));
+  add(game.world?.background);
+  return [...urls];
+})()`;
+
+const WORLD_INFO = `(() => ({
+  id: game.world?.id, title: game.world?.title, background: game.world?.background ?? null,
+  system: game.system?.id, systemTitle: game.system?.title, systemVersion: game.system?.version
+}))()`;
+
+function watchGameReady(ctx) {
+  const token = ++ctx.readyWatch;
+  const { win } = ctx;
+  const started = Date.now();
+  const tick = async () => {
+    if (win.isDestroyed() || token !== ctx.readyWatch) return;
+    let ready = false;
+    try { ready = await win.webContents.executeJavaScript('Boolean(window.game && game.ready)', true); } catch { /* navigating */ }
+    if (!ready) {
+      if (Date.now() - started < 5 * 60_000) setTimeout(tick, 1500);
+      return;
+    }
+    try {
+      const info = await win.webContents.executeJavaScript(WORLD_INFO, true);
+      if (info?.id) store.recordPlayedWorld(ctx.serverId, info);
+    } catch { /* ignore */ }
+    const s = store.getSettings();
+    if (s.localInstall && s.autoInstallWorld) installWorld(ctx, { quiet: true });
+  };
+  setTimeout(tick, 1000);
+}
+
+/** Downloads every file of the current world that is not on disk yet. */
+async function installWorld(ctx, { quiet = false } = {}) {
+  const { win } = ctx;
+  const server = store.getServer(ctx.serverId);
+  if (!server || win.isDestroyed() || ctx.install) return;
+  if (!store.getSettings().localInstall) return;
+  const job = { cancelled: false };
+  ctx.install = job;
+  const wc = win.webContents;
+  const page = (code) => wc.executeJavaScript(code, true).catch(() => null);
+  try {
+    const urls = await wc.executeJavaScript(COLLECT_ASSETS, true);
+    const cache = cacheFor(server);
+    const missing = (urls || []).filter((u) => !cache.has(u));
+    if (!missing.length) {
+      if (!quiet) { await page(PAGE_HELPERS); await page(`__fvttClient.done(${JSON.stringify(t('installUpToDate'))})`); }
+      return;
+    }
+    await page(PAGE_HELPERS);
+    let last = 0;
+    const result = await cache.prefetch(missing, {
+      isCancelled: () => job.cancelled || win.isDestroyed(),
+      onProgress: ({ done, total }) => {
+        const now = Date.now();
+        if (now - last < 500 && done < total) return;
+        last = now;
+        const label = t('installProgress', { done, total });
+        page(`__fvttClient.progress(${JSON.stringify(label)}, ${done / total})`);
+      }
+    });
+    if (!job.cancelled && !win.isDestroyed()) {
+      const msg = t('installDone', { files: result.stored, size: formatBytes(result.bytes) });
+      await page(`__fvttClient.done(${JSON.stringify(msg)})`);
+    }
+  } catch { /* page navigated away or API changed */ } finally {
+    if (ctx.install === job) ctx.install = null;
+  }
 }
 
 // Some auth modules bounce through an identity provider and back.
@@ -357,10 +597,12 @@ function zoom(wc, delta) {
   else wc.setZoomLevel(Math.max(-5, Math.min(5, wc.getZoomLevel() + delta)));
 }
 
+/** Empties Chromium's cache and the local installation of a server. */
 async function clearServerCache(server) {
   const ses = netUtils.sessionFor(server);
   await ses.clearCache();
   await ses.clearStorageData({ storages: ['cachestorage', 'serviceworkers', 'shadercache'] });
+  await cacheFor(server).clear();
 }
 
 function buildGameMenu(win) {
@@ -381,10 +623,26 @@ function buildGameMenu(win) {
     { label: t('menuZoomReset'), accelerator: 'CmdOrCtrl+0', click: () => zoom(wc, 0) },
     { type: 'separator' },
     {
+      label: t('menuInstallWorld'),
+      enabled: store.getSettings().localInstall,
+      click: () => { const ctx = gameContext(win); if (ctx) installWorld(ctx); }
+    },
+    {
+      label: (() => {
+        const s = serverOfWindow(win);
+        return s && store.getSettings().localInstall
+          ? t('menuInstallInfo', { size: formatBytes(cacheFor(s).stats().bytes) })
+          : t('menuInstallOff');
+      })(),
+      enabled: false
+    },
+    {
       label: t('menuClearCache'),
       click: async () => {
         const s = serverOfWindow(win);
-        if (s) { await clearServerCache(s); wc.reloadIgnoringCache(); }
+        if (!s) return;
+        await clearServerCache(s);
+        wc.reloadIgnoringCache();
       }
     },
     {
@@ -481,6 +739,10 @@ function registerIpc() {
     let passwordEnc = existing?.passwordEnc || null;
     if (p.clearPassword) passwordEnc = null;
     if (p.password) passwordEnc = encryptPassword(String(p.password));
+    let adminKeyEnc = existing?.adminKeyEnc || null;
+    if (p.clearAdminKey) adminKeyEnc = null;
+    if (p.adminKey) adminKeyEnc = encryptPassword(String(p.adminKey));
+    const sameUrl = existing && existing.url === url;
 
     const saved = store.upsertServer({
       id: existing?.id,
@@ -488,9 +750,12 @@ function registerIpc() {
       url,
       username: String(p.username || '').trim(),
       passwordEnc,
+      adminKeyEnc,
       autoLogin: Boolean(p.autoLogin),
       allowInvalidCert: Boolean(p.allowInvalidCert),
-      lastUsed: existing?.lastUsed || null
+      lastUsed: existing?.lastUsed || null,
+      worlds: sameUrl ? existing.worlds : [],
+      worldsCheckedAt: sameUrl ? existing.worldsCheckedAt : null
     });
     return { server: publicServer(saved) };
   }));
@@ -501,6 +766,8 @@ function registerIpc() {
     for (const ctx of [...games.values()]) if (ctx.serverId === id) ctx.win.destroy();
     try { await netUtils.sessionFor(server).clearStorageData(); } catch { /* ignore */ }
     try { await netUtils.sessionFor(server).clearCache(); } catch { /* ignore */ }
+    try { await cacheFor(server).clear(); } catch { /* ignore */ }
+    caches.delete(id);
     store.deleteServer(id);
     return { ok: true };
   }));
@@ -523,10 +790,47 @@ function registerIpc() {
   ipcMain.handle('servers:status', guard(async (id) => {
     const server = store.getServer(id);
     if (!server) return { online: false, error: 'notFound' };
+    prepareSession(server);
     return netUtils.fetchStatus(server, app.getName());
   }));
 
   ipcMain.handle('servers:connect', guard((id) => openGame(id)));
+
+  ipcMain.handle('servers:launch-world', guard((id, worldId) => openGame(id, { worldId: String(worldId) })));
+
+  ipcMain.handle('servers:open-setup', guard((id) => openGame(id, { path: '/setup' })));
+
+  // Reads the world list from Foundry's setup screen (never closes a world).
+  ipcMain.handle('servers:refresh-worlds', guard(async (id) => {
+    const server = store.getServer(id);
+    if (!server) return { error: 'notFound' };
+    if (!server.adminKeyEnc) return { error: 'needAdminKey' };
+    prepareSession(server);
+    try {
+      const result = await worldAdmin.listWorlds({
+        baseUrl: server.url,
+        partition: netUtils.partitionFor(server),
+        adminKey: decryptPassword(server.adminKeyEnc)
+      });
+      if (result.worldActive) return { worldActive: true };
+      return { worlds: store.setSetupWorlds(id, result.worlds) };
+    } catch (err) {
+      return { error: err.code || 'launchFailed', detail: err.detail || String(err.message || err) };
+    }
+  }));
+
+  ipcMain.handle('servers:install-stats', guard((id) => {
+    const server = store.getServer(id);
+    if (!server || !store.getSettings().localInstall) return null;
+    return cacheFor(server).stats();
+  }));
+
+  ipcMain.handle('servers:clear-install', guard(async (id) => {
+    const server = store.getServer(id);
+    if (!server) return { ok: false };
+    await cacheFor(server).clear();
+    return { ok: true };
+  }));
 
   ipcMain.handle('settings:get', guard(() => store.getSettings()));
 
@@ -554,7 +858,7 @@ function registerIpc() {
   ipcMain.handle('game:autologin', (event) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     const ctx = gameContext(win);
-    if (!ctx || event.sender !== ctx.win.webContents) return null;
+    if (!ctx || event.sender !== ctx.win.webContents || ctx.suppressAutoLogin) return null;
     const server = store.getServer(ctx.serverId);
     if (!server || !server.autoLogin || !server.username) return null;
 
@@ -630,6 +934,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', () => {
     quitting = true;
     try { store.flush(); } catch { /* ignore */ }
+    for (const cache of caches.values()) cache.saveNow();
   });
 
   app.on('window-all-closed', () => app.quit());

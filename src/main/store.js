@@ -14,7 +14,9 @@ const DEFAULT_SETTINGS = Object.freeze({
   unlockFrameRate: false,
   forceX11: false,
   startFullscreen: false,
-  autoConnectLast: false
+  autoConnectLast: false,
+  localInstall: true,
+  autoInstallWorld: true
 });
 
 // Settings that only take effect after a restart (applied before app ready).
@@ -62,6 +64,22 @@ function writeSoon() {
   saveTimer = setTimeout(writeNow, 400);
 }
 
+function normalizeWorld(w) {
+  if (!w || typeof w !== 'object' || !w.id) return null;
+  const str = (v) => (v === undefined || v === null || v === '' ? null : String(v));
+  return {
+    id: String(w.id),
+    title: str(w.title) || String(w.id),
+    system: str(w.system),
+    systemTitle: str(w.systemTitle),
+    systemVersion: str(w.systemVersion),
+    background: str(w.background),
+    lastPlayed: str(w.lastPlayed),
+    playedHere: Number(w.playedHere) || null,
+    fromSetup: Boolean(w.fromSetup)
+  };
+}
+
 function normalizeStoredServer(s) {
   if (!s || typeof s !== 'object' || !s.id || !s.url) return null;
   return {
@@ -70,9 +88,12 @@ function normalizeStoredServer(s) {
     url: String(s.url),
     username: String(s.username || ''),
     passwordEnc: s.passwordEnc ? String(s.passwordEnc) : null,
+    adminKeyEnc: s.adminKeyEnc ? String(s.adminKeyEnc) : null,
     autoLogin: Boolean(s.autoLogin),
     allowInvalidCert: Boolean(s.allowInvalidCert),
-    lastUsed: Number(s.lastUsed) || null
+    lastUsed: Number(s.lastUsed) || null,
+    worlds: Array.isArray(s.worlds) ? s.worlds.map(normalizeWorld).filter(Boolean) : [],
+    worldsCheckedAt: Number(s.worldsCheckedAt) || null
   };
 }
 
@@ -146,6 +167,27 @@ function markUsed(id) {
   writeNow();
 }
 
+/** Replaces the world list with the one read from the setup screen. */
+function setSetupWorlds(id, list) {
+  const s = data.servers.find((x) => x.id === id);
+  if (!s) return null;
+  const old = new Map(s.worlds.map((w) => [w.id, w]));
+  s.worlds = list.map((w) => normalizeWorld({ ...old.get(w.id), ...w, playedHere: old.get(w.id)?.playedHere, fromSetup: true })).filter(Boolean);
+  s.worldsCheckedAt = Date.now();
+  writeNow();
+  return s.worlds.map((w) => ({ ...w }));
+}
+
+/** Remembers a world the user has just entered (title, system, cover). */
+function recordPlayedWorld(id, info) {
+  const s = data.servers.find((x) => x.id === id);
+  if (!s || !info || !info.id) return;
+  const idx = s.worlds.findIndex((w) => w.id === info.id);
+  const merged = normalizeWorld({ ...(idx >= 0 ? s.worlds[idx] : {}), ...info, playedHere: Date.now(), fromSetup: idx >= 0 ? s.worlds[idx].fromSetup : false });
+  if (idx >= 0) s.worlds[idx] = merged; else s.worlds.push(merged);
+  writeNow();
+}
+
 function getLastServerId() {
   return data.lastServerId;
 }
@@ -173,6 +215,8 @@ module.exports = {
   upsertServer,
   deleteServer,
   markUsed,
+  setSetupWorlds,
+  recordPlayedWorld,
   getLastServerId,
   getWindowState,
   setWindowState

@@ -1,109 +1,132 @@
 # FVTT Desktop Client
 
-Client desktop **non ufficiale** per collegarsi ai server [Foundry Virtual Tabletop](https://foundryvtt.com), per **Linux (Arch, Debian/Ubuntu)** e **Windows**.
+An **unofficial** desktop client for [Foundry Virtual Tabletop](https://foundryvtt.com) on **Linux (Arch, Debian/Ubuntu)** and **Windows**.
 
-Il server Foundry lo ospita il GM (applicazione ufficiale, server dedicato, The Forge…): questo client serve ai giocatori e al GM per entrare nel mondo da un'app dedicata invece che da una scheda del browser.
+Pick a world from your servers and play. The game runs on your computer, with its code, maps, tokens and music installed locally, while the Foundry server is used for world data and real-time sync with the other players.
 
-> Progetto indipendente, non affiliato a Foundry Gaming LLC. "Foundry Virtual Tabletop" è un marchio dei rispettivi proprietari. Per usare Foundry serve comunque una licenza valida (quella del GM).
+> Independent project, not affiliated with Foundry Gaming LLC. "Foundry Virtual Tabletop" is a trademark of its owners. You still need a Foundry license (the GM's) and a running Foundry server.
 
-![Launcher](docs/launcher.png)
+![World chooser](docs/launcher.png)
 
-## Funzioni
+## Features
 
-- **Elenco server** con stato in tempo reale (online, mondo attivo, sistema di gioco, versione di Foundry, giocatori connessi) letto da `/api/status`.
-- **Accesso automatico**: seleziona l'utente e invia la password nella schermata `/join`. Le password sono cifrate con il portachiavi di sistema (DPAPI su Windows, Secret Service/GNOME Keyring/KWallet su Linux) e passate solo alla pagina di quel server.
-- **Sessione separata per ogni server**: cookie, cache e dati non si mescolano, quindi puoi avere più profili anche sullo stesso host.
-- Finestre di gioco dedicate, schermo intero, zoom, pop-out di schede e diari (anche con il modulo PopOut!) dentro l'app; i link esterni si aprono nel browser.
-- Permessi già pronti per **chat audio/video** (microfono e webcam), appunti, notifiche e pointer lock, concessi solo al server configurato.
-- **Impostazioni grafiche**: accelerazione hardware, blocklist GPU di Chromium ignorata (utile su Linux), FPS sbloccati, forzatura di X11 su Wayland.
-- Musica e suoni partono subito, senza il clic iniziale richiesto dai browser.
-- Certificati autofirmati accettabili per singolo server (opzione esplicita, valida solo per quell'host).
-- Interfaccia in **italiano** e inglese.
+### Choose a world, then play
+- The start screen lists the **worlds** of every server you add, with cover image, game system and last session.
+- The running world has a **Play** button; you are logged in automatically (user and password are encrypted with the system keychain).
+- If you run the server, add its **administrator key**: the client reads the full world list from Foundry's setup screen and can **launch any world**. If another world is running, the client asks for confirmation (connected players get disconnected), closes it and launches the one you picked.
+- Works with Foundry v11 to v14, including the new join screen of 14.367 (user name as a text field).
 
-## Installazione
+### Local installation
+- Every static file the game needs (core code, systems, modules, maps, tokens, audio, fonts) is stored on disk the first time and then **loaded locally**.
+- As soon as you enter a world, the client downloads in the background the files of every scene, actor, item, journal and playlist you can see, with a progress notification inside Foundry.
+- Media files are served from disk immediately and checked against the server at most once a day. Code is checked once per session with a conditional request, so updated systems and modules are never stale. Pages, the API, socket.io and uploads always go to the server.
+- The space used is shown for each server, and can be freed from the menu.
 
-Scarica i pacchetti dalla pagina [Releases](../../releases).
+### Desktop app comforts
+- Separate session per server (cookies, cache and data never mix).
+- Audio/video chat permissions (microphone, webcam), clipboard, notifications and pointer lock, granted only to the configured server.
+- Pop-out sheets and journals (including the PopOut! module) stay in the app; external links open in your browser.
+- Graphics settings: hardware acceleration, ignore Chromium's GPU blocklist (helps on Linux), unlocked frame rate, force X11 on Wayland.
+- Music and sounds start right away, without the browser's "click to enable audio".
+- Optional acceptance of a self-signed certificate, per server and only for that host.
+- Interface in English and Italian.
 
-| Sistema | File | Comando |
+## Installation
+
+Download the packages from the [Releases](../../releases) page.
+
+| System | File | Command |
 |---|---|---|
-| Arch / Manjaro / EndeavourOS | `fvtt-desktop-client-<versione>-x86_64.pacman` | `sudo pacman -U fvtt-desktop-client-*.pacman` |
-| Debian / Ubuntu / Mint / Pop!_OS | `fvtt-desktop-client_<versione>_amd64.deb` | `sudo apt install ./fvtt-desktop-client_*_amd64.deb` |
-| Qualsiasi Linux | `fvtt-desktop-client-<versione>-x86_64.AppImage` | `chmod +x *.AppImage && ./fvtt-desktop-client-*.AppImage` |
-| Windows 10/11 (installer) | `fvtt-desktop-client-<versione>-setup-x64.exe` | doppio clic |
-| Windows (senza installazione) | `fvtt-desktop-client-<versione>-portable-x64.exe` | doppio clic |
+| Arch / Manjaro / EndeavourOS | `fvtt-desktop-client-<version>-x86_64.pacman` | `sudo pacman -U fvtt-desktop-client-*.pacman` |
+| Debian / Ubuntu / Mint / Pop!_OS | `fvtt-desktop-client_<version>_amd64.deb` | `sudo apt install ./fvtt-desktop-client_*_amd64.deb` |
+| Any Linux | `fvtt-desktop-client-<version>-x86_64.AppImage` | `chmod +x *.AppImage && ./fvtt-desktop-client-*.AppImage` |
+| Windows 10/11 (installer) | `fvtt-desktop-client-<version>-setup-x64.exe` | double-click |
+| Windows (no installation) | `fvtt-desktop-client-<version>-portable-x64.exe` | double-click |
 
-Note:
+Notes:
 
-- **Windows SmartScreen**: l'eseguibile non è firmato, quindi Windows può mostrare "PC protetto da Windows". Clicca *Ulteriori informazioni → Esegui comunque*.
-- **AppImage su Ubuntu 24.04+**: AppArmor blocca la sandbox di Chromium per le AppImage. Usa il `.deb` (installa il profilo AppArmor) oppure avvia con `--no-sandbox`.
-- **Arch, AUR**: in `packaging/aur/` c'è un `PKGBUILD` (`fvtt-desktop-client-bin`) che usa il tarball della release: `cd packaging/aur && makepkg -si`. Funziona quando il repository è pubblico.
-- Su Linux senza portachiavi (i3, Sway, Hyprland…) le password vengono salvate con una protezione debole e l'app lo segnala. Installa `gnome-keyring` o `kwallet` per una cifratura vera.
+- **Windows SmartScreen**: the executables are not signed, so Windows may show "Windows protected your PC". Click *More info → Run anyway*.
+- **AppImage on Ubuntu 24.04+**: AppArmor blocks Chromium's sandbox for AppImages. Use the `.deb` (it installs an AppArmor profile) or start the AppImage with `--no-sandbox`.
+- **Arch, AUR**: `packaging/aur/` contains a `PKGBUILD` (`fvtt-desktop-client-bin`) built from the release tarball: `cd packaging/aur && makepkg -si`. It works once the repository is public.
+- On Linux desktops without a keyring (i3, Sway, Hyprland…) passwords are stored with weak protection and the app says so. Install `gnome-keyring` or `kwallet` for real encryption.
 
-## Uso
+## Usage
 
-1. **Aggiungi server** e incolla l'indirizzo che ti ha dato il GM, per esempio `https://foundry.miodominio.it` o `http://192.168.1.10:30000`. Vanno bene anche i link che finiscono con `/join`.
-2. Facoltativo: inserisci il nome utente del mondo e la password per l'accesso automatico.
-3. **Connetti** (o doppio clic sulla scheda, o Invio).
+1. **Add server** and paste the address your GM gave you, e.g. `https://foundry.example.com` or `http://192.168.1.10:30000`. Links ending in `/join` work too.
+2. Optional: your user name and password in the world, for automatic login.
+3. Optional, GM only: the server's **administrator key**, to list and launch worlds. Then use **Refresh world list**.
+4. Click **Play** on the running world, or **Launch** on another one.
 
-Scorciatoie nella finestra di gioco:
+In-game shortcuts:
 
-| Tasto | Azione |
+| Key | Action |
 |---|---|
-| `F1` | Menu del client (lista server, cache, logout, informazioni…) |
-| `F5` / `Shift+F5` | Ricarica / ricarica ignorando la cache |
-| `F11` | Schermo intero |
-| `Ctrl+Shift+L` | Torna alla lista server |
+| `F1` | Client menu (choose world, install world files, cache, log out, about…) |
+| `F5` / `Shift+F5` | Reload / reload ignoring cache |
+| `F11` | Fullscreen |
+| `Ctrl+Shift+L` | Back to the world chooser |
 | `Ctrl +` / `Ctrl -` / `Ctrl 0` | Zoom |
-| `F12` | Strumenti per sviluppatori |
+| `F12` | Developer tools |
 
-Da riga di comando puoi aprire direttamente un server, utile per una scorciatoia sul desktop:
+Open a server straight from the command line, handy for a desktop shortcut:
 
 ```bash
-fvtt-desktop-client --server "Campagna del giovedì"
+fvtt-desktop-client --server "Thursday campaign"
 ```
 
-Configurazione e dati: `~/.config/FVTT Desktop Client/` su Linux, `%APPDATA%\FVTT Desktop Client\` su Windows.
+Settings and data live in `~/.config/FVTT Desktop Client/` on Linux and `%APPDATA%\FVTT Desktop Client\` on Windows; installed game files are under `game-data/` in the same folder.
 
-## Compilare dai sorgenti
+### How world management works
 
-Serve Node.js 22.12 o successivo.
+Foundry keeps one world running per server. The client uses Foundry's own pages, the way you would in a browser: it logs in to `/auth` with the administrator key, reads `game.worlds` on `/setup`, launches with the world's `launch()` method, and closes a running world with the **Return to Setup** form of the join screen. If Foundry asks for something unexpected (a license, an EULA, a migration confirmation), the automation stops and leaves Foundry's page on screen so you can finish by hand.
+
+The full world list can only be read while no world is running; the client remembers it, and refreshes it every time it passes through the setup screen.
+
+## Building from source
+
+Requires Node.js 22.12 or later.
 
 ```bash
 npm ci
-npm start              # avvia in sviluppo
-npm run check          # controlli di sintassi e test delle funzioni pure
+npm start              # run in development
+npm run check          # syntax checks and unit tests of pure helpers
 npm run dist:linux     # AppImage, deb, pacman, tar.gz in dist/
-npm run dist:win       # installer NSIS e versione portable in dist/
+npm run dist:win       # NSIS installer and portable exe in dist/
 ```
 
-- Il pacchetto `pacman` richiede `bsdtar` (`libarchive-tools` su Debian/Ubuntu, già presente su Arch).
-- Per compilare la versione Windows da Linux serve Wine (anche a 32 bit per l'installer NSIS). È più semplice lasciarlo fare a GitHub Actions.
-- Le icone si rigenerano da `build/icon.svg` con `npm run icons` (servono `rsvg-convert` e ImageMagick).
+- The `pacman` package needs `bsdtar` (`libarchive-tools` on Debian/Ubuntu, already there on Arch).
+- Building the Windows packages on Linux needs Wine, including 32-bit Wine for the NSIS installer. Letting GitHub Actions do it is easier.
+- Icons are generated from `build/icon.svg` with `npm run icons` (needs `rsvg-convert` and ImageMagick).
+- Set `FVTT_DEBUG=1` to log the world launch steps to the terminal.
 
-## Rilasci automatici
+## Automatic releases
 
-Il workflow `.github/workflows/build.yml` compila Linux e Windows a ogni push e pull request e allega i pacchetti agli artifact dell'esecuzione. Per pubblicare una release:
+`.github/workflows/build.yml` builds Linux and Windows on every push and pull request and attaches the packages to the run's artifacts. To publish a release:
 
 ```bash
-npm version 1.1.0      # aggiorna package.json e crea il tag v1.1.0
+npm version 1.2.0      # updates package.json and creates the v1.2.0 tag
 git push --follow-tags
 ```
 
-Il tag `v*` crea la release su GitHub con tutti i pacchetti e il file `SHA256SUMS.txt`.
+…or create a release with a new `v*` tag from GitHub's Releases page. The workflow attaches every package and a `SHA256SUMS.txt` file; release notes written by hand are kept.
 
-## Struttura
+## Project layout
 
 ```
-src/main/        processo principale: finestre, sessioni, IPC, impostazioni
-src/preload/     bridge sicuri per launcher e finestra di gioco (accesso automatico)
-src/renderer/    interfaccia del launcher (HTML/CSS/JS senza dipendenze)
-build/           icone e risorse di packaging
-packaging/aur/   PKGBUILD per l'AUR
-scripts/         controlli e generazione icone
+src/main/main.js         main process: windows, IPC, in-game integration
+src/main/game-cache.js   local installation (request handler, disk store, prefetch)
+src/main/world-admin.js  world list, launch and shutdown through Foundry's setup pages
+src/main/net-utils.js    sessions, permissions, certificates, /api/status
+src/main/store.js        settings, servers and known worlds
+src/preload/             safe bridges for the launcher and the game window (auto-login)
+src/renderer/launcher/   world chooser UI (plain HTML/CSS/JS)
+build/                   icons and packaging resources
+packaging/aur/           PKGBUILD for the AUR
+scripts/                 checks and icon generation
 ```
 
-Sicurezza: tutte le finestre usano `contextIsolation`, `sandbox` e niente `nodeIntegration`; le credenziali arrivano solo al mondo isolato del preload e solo se l'origine della pagina coincide con quella del server salvato.
+Security: every window uses `contextIsolation` and `sandbox`, without `nodeIntegration`. Credentials only reach the preload's isolated world, and only when the page's origin matches the saved server.
 
-## Licenza
+## License
 
 [MIT](LICENSE)

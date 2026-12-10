@@ -16,7 +16,10 @@ const ICONS = {
   tag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.3"/></svg>',
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>',
   broom: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4 20 10M8 10l6 6M3 21l5-11 6 6z"/></svg>',
-  play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.2-6.5a1 1 0 0 0 0-1.8L9.5 4.6A1 1 0 0 0 8 5.5z"/></svg>'
+  play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.2-6.5a1 1 0 0 0 0-1.8L9.5 4.6A1 1 0 0 0 8 5.5z"/></svg>',
+  rocket: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15c-1.5 1.3-2 5-2 5s3.7-.5 5-2c.7-.8.7-2.1-.1-2.9a2.1 2.1 0 0 0-2.9-.1z"/><path d="M12 15 9 12a22 22 0 0 1 2-4A12.9 12.9 0 0 1 22 2c0 2.7-.8 7.5-6 11a22.4 22.4 0 0 1-4 2z"/><path d="M9 12H4s.6-3 2-4c1.6-1.1 5 0 5 0M12 15v5s3-.6 4-2c1.1-1.6 0-5 0-5"/></svg>',
+  disk: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/><path d="M6 16h.01M10 16h.01"/></svg>',
+  setup: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 4v5"/></svg>'
 };
 
 let S = {};
@@ -83,15 +86,36 @@ function applyStrings() {
 }
 
 // ---------------------------------------------------------------------------
-// Server list
+// Servers and their worlds
 // ---------------------------------------------------------------------------
 
-function formatDate(ts) {
+const installStats = new Map();
+
+function formatDate(value) {
+  if (!value) return '';
+  const d = typeof value === 'number' ? new Date(value) : new Date(String(value));
+  if (Number.isNaN(d.getTime())) return '';
   try {
-    return new Intl.DateTimeFormat(info.locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(ts));
+    return new Intl.DateTimeFormat(info.locale, { dateStyle: 'medium' }).format(d);
   } catch {
-    return new Date(ts).toLocaleString();
+    return d.toLocaleDateString();
   }
+}
+
+function formatBytes(n) {
+  if (!n) return '0 MB';
+  if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(1)} GB`;
+  return `${Math.max(0.1, n / 1024 ** 2).toFixed(1)} MB`;
+}
+
+function assetUrl(server, p) {
+  if (!p) return null;
+  if (/^https?:\/\//i.test(p)) return p;
+  return `${server.url}/${String(p).replace(/^\/+/, '')}`;
+}
+
+function prettyId(id) {
+  return String(id || '').replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 function statusBadge(st) {
@@ -100,153 +124,242 @@ function statusBadge(st) {
   if (!st.online) { node.classList.add('offline'); node.textContent = tr('statusOffline'); node.title = st.error || ''; return node; }
   if (st.foundry && !st.active) { node.classList.add('idle'); node.textContent = tr('statusNoWorld'); return node; }
   node.classList.add('online');
-  node.textContent = tr('statusOnline');
+  node.textContent = st.version ? `${tr('statusOnline')} · ${tr('statusVersion', { v: st.version })}` : tr('statusOnline');
   return node;
 }
 
-function metaChips(st) {
-  const chips = [];
-  if (!st || !st.online || !st.foundry) return chips;
-  if (st.world) chips.push(el('span', { class: 'chip world', title: st.world }, [icon('world'), st.world]));
-  if (st.system) {
-    const label = st.systemVersion ? `${st.system} ${st.systemVersion}` : st.system;
-    chips.push(el('span', { class: 'chip', title: label }, [icon('dice'), label]));
+/** Known worlds of a server, with the running one first. */
+function worldsOf(server, st) {
+  const list = (server.worlds || []).map((w) => ({ ...w }));
+  const activeId = st && st.online && st.active ? st.world : null;
+  if (activeId && !list.some((w) => w.id === activeId)) {
+    list.push({ id: activeId, title: prettyId(activeId) || tr('worldUnknownTitle'), system: st.system || null });
   }
-  if (st.active && Number.isFinite(st.users)) chips.push(el('span', { class: 'chip' }, [icon('people'), tr('statusPlayers', { n: st.users })]));
-  if (st.version) chips.push(el('span', { class: 'chip', title: 'Foundry VTT' }, [icon('tag'), tr('statusVersion', { v: st.version })]));
-  return chips;
+  for (const w of list) w.active = Boolean(activeId && w.id === activeId);
+  const time = (w) => Math.max(Number(w.playedHere) || 0, Date.parse(w.lastPlayed || '') || 0);
+  return list.sort((a, b) => (b.active - a.active) || (time(b) - time(a)) || a.title.localeCompare(b.title));
 }
 
 function closeMenu() {
   if (openMenu) { openMenu.remove(); openMenu = null; }
 }
 
-function showCardMenu(card, server) {
+function menuButton(iconName, label, onclick, cls) {
+  return el('button', { type: 'button', role: 'menuitem', class: cls, onclick: () => { closeMenu(); onclick(); } }, [icon(iconName), label]);
+}
+
+function showServerMenu(anchor, server) {
   const wasOpen = openMenu && openMenu.dataset.for === server.id;
   closeMenu();
   if (wasOpen) return;
-  const menu = el('div', { class: 'menu', role: 'menu', 'data-for': server.id }, [
-    el('button', { type: 'button', role: 'menuitem', onclick: () => { closeMenu(); refreshStatus(server.id); } }, [icon('refresh'), tr('refresh')]),
-    el('button', {
-      type: 'button',
-      role: 'menuitem',
-      onclick: async () => { closeMenu(); await api.clearCache(server.id); toast(tr('cacheCleared')); }
-    }, [icon('broom'), tr('clearCache')]),
-    el('button', {
-      type: 'button',
-      role: 'menuitem',
-      onclick: async () => { closeMenu(); await api.clearData(server.id); toast(tr('dataCleared')); }
-    }, [icon('broom'), tr('clearData')]),
+  const items = [
+    menuButton('refresh', tr('refresh'), () => refreshStatus(server.id)),
+    menuButton('setup', tr('openSetup'), () => api.openSetup(server.id)),
     el('hr'),
-    el('button', {
-      type: 'button',
-      role: 'menuitem',
-      class: 'danger',
-      onclick: async () => {
-        closeMenu();
-        if (await confirmDialog(tr('confirmDelete', { name: server.name }))) {
-          await api.deleteServer(server.id);
-          statuses.delete(server.id);
-          toast(tr('deleted'));
-          await loadServers();
-        }
+    menuButton('disk', tr('clearInstall'), async () => {
+      await api.clearInstall(server.id);
+      toast(tr('installCleared'));
+      updateInstallStats(server.id);
+    }),
+    menuButton('broom', tr('clearData'), async () => {
+      await api.clearData(server.id);
+      toast(tr('dataCleared'));
+      updateInstallStats(server.id);
+    }),
+    el('hr'),
+    menuButton('trash', tr('delete'), async () => {
+      if (await confirmDialog(tr('confirmDelete', { name: server.name }), tr('delete'))) {
+        await api.deleteServer(server.id);
+        statuses.delete(server.id);
+        toast(tr('deleted'));
+        await loadServers();
       }
-    }, [icon('trash'), tr('delete')])
-  ]);
-  card.append(menu);
+    }, 'danger')
+  ];
+  const menu = el('div', { class: 'menu', role: 'menu', 'data-for': server.id }, items);
+  anchor.closest('.server-head').append(menu);
   openMenu = menu;
   menu.querySelector('button')?.focus();
 }
 
-async function connect(server, card) {
-  card?.classList.add('connecting');
+async function play(server, world, button) {
+  const st = statuses.get(server.id);
+  button?.setAttribute('disabled', '');
   try {
-    await api.connect(server.id);
+    if (world.active || !server.hasAdminKey) {
+      await api.connect(server.id);
+      return;
+    }
+    if (st && st.online && st.active && st.world !== world.id) {
+      const current = (server.worlds || []).find((w) => w.id === st.world);
+      const activeTitle = current ? current.title : prettyId(st.world);
+      const text = st.users
+        ? tr('launchConfirm', { active: activeTitle, players: st.users, target: world.title })
+        : tr('launchConfirmIdle', { active: activeTitle, target: world.title });
+      if (!(await confirmDialog(text, tr('launch')))) return;
+    }
+    await api.launchWorld(server.id, world.id);
   } finally {
-    setTimeout(() => card?.classList.remove('connecting'), 1200);
+    setTimeout(() => button?.removeAttribute('disabled'), 1500);
   }
 }
 
-function renderCard(server) {
-  const st = statuses.get(server.id);
-  const card = el('article', { class: 'card', tabindex: '0', 'data-id': server.id });
+function worldCard(server, world, st) {
+  const online = st && st.online;
+  const canLaunch = online && server.hasAdminKey;
+  const cover = el('div', { class: 'cover' });
+  const src = assetUrl(server, world.background);
+  if (src) {
+    const img = el('img', { src, alt: '', loading: 'lazy', draggable: 'false' });
+    img.addEventListener('error', () => img.remove());
+    cover.append(img);
+  }
+  cover.append(icon('dice', 'cover-mark'));
+  const badge = el('span', { class: `world-state ${world.active ? 'on' : 'off'}` });
+  badge.textContent = world.active
+    ? (Number.isFinite(st?.users) ? `${tr('worldActive')} · ${tr('statusPlayers', { n: st.users })}` : tr('worldActive'))
+    : tr('worldInactive');
+  cover.append(badge);
 
-  card.append(
-    el('div', { class: 'card-head' }, [
-      el('div', { class: 'card-id' }, [
-        el('div', { class: 'card-title', text: server.name }),
-        el('div', { class: 'card-url', text: server.url, title: server.url })
-      ]),
-      statusBadge(st)
-    ]),
-    el('div', { class: 'meta' }, metaChips(st))
-  );
+  const meta = [];
+  const sys = world.systemTitle || world.system;
+  if (sys) meta.push(el('span', { class: 'chip', title: sys }, [icon('dice'), sys]));
+  const when = formatDate(world.playedHere || world.lastPlayed);
+  if (when) meta.push(el('span', { class: 'when', text: `${tr('lastUsed')}: ${when}` }));
+
+  let action;
+  if (world.active) {
+    action = el('button', { class: 'btn primary', type: 'button', disabled: !online }, [icon('play'), tr('play')]);
+  } else if (canLaunch) {
+    action = el('button', { class: 'btn', type: 'button' }, [icon('rocket'), tr('launch')]);
+  } else {
+    action = el('button', { class: 'btn', type: 'button', disabled: true, title: online ? tr('askGm') : '' }, [tr(server.hasAdminKey ? 'worldInactive' : 'askGm')]);
+  }
+  action.addEventListener('click', () => play(server, world, action));
+
+  const card = el('article', { class: `world${world.active ? ' is-active' : ''}${online ? '' : ' is-offline'}`, tabindex: '0', 'data-world': world.id }, [
+    cover,
+    el('div', { class: 'world-body' }, [
+      el('h3', { class: 'world-title', text: world.title, title: world.title }),
+      el('div', { class: 'world-meta' }, meta),
+      el('div', { class: 'world-actions' }, [action])
+    ])
+  ]);
+  const activate = () => { if (!action.disabled) action.click(); };
+  card.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) activate(); });
+  card.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === card) activate(); });
+  return card;
+}
+
+function renderServer(server) {
+  const st = statuses.get(server.id);
+  const section = el('section', { class: 'server', 'data-id': server.id });
 
   const userBits = [];
   if (server.username) {
-    userBits.push(icon('user'), el('span', { text: server.username }));
+    userBits.push(el('span', { class: 'who' }, [icon('user'), server.username]));
     if (server.autoLogin) userBits.push(el('span', { class: 'badge', text: tr('autoLogin') }));
   }
-  if (server.lastUsed) {
-    userBits.push(el('span', { class: 'spacer-auto', text: `${server.username ? '· ' : ''}${tr('lastUsed')}: ${formatDate(server.lastUsed)}` }));
-  }
-  card.append(el('div', { class: 'user-line' }, userBits));
+  const stats = installStats.get(server.id);
+  if (stats && stats.bytes) userBits.push(el('span', { class: 'installed' }, [icon('disk'), tr('installedSize', { size: formatBytes(stats.bytes) })]));
 
-  card.append(
-    el('div', { class: 'card-actions' }, [
-      el('button', { class: 'btn primary', type: 'button', onclick: () => connect(server, card) }, [icon('play'), tr('connect')]),
-      el('button', { class: 'btn ghost icon-only', type: 'button', title: tr('edit'), 'aria-label': tr('edit'), onclick: () => openServerDialog(server) }, [icon('edit')]),
-      el('button', {
-        class: 'btn ghost icon-only',
-        type: 'button',
-        title: tr('more'),
-        'aria-label': tr('more'),
-        'aria-haspopup': 'menu',
-        onclick: (e) => { e.stopPropagation(); showCardMenu(card, server); }
-      }, [icon('more')])
-    ])
+  const actions = [];
+  if (server.hasAdminKey) {
+    actions.push(el('button', {
+      class: 'btn ghost small', type: 'button',
+      onclick: (e) => refreshWorlds(server, e.currentTarget)
+    }, [icon('refresh'), tr('refreshWorlds')]));
+  }
+  actions.push(
+    el('button', { class: 'btn ghost icon-only', type: 'button', title: tr('edit'), 'aria-label': tr('edit'), onclick: () => openServerDialog(server) }, [icon('edit')]),
+    el('button', {
+      class: 'btn ghost icon-only', type: 'button', title: tr('more'), 'aria-label': tr('more'), 'aria-haspopup': 'menu',
+      onclick: (e) => { e.stopPropagation(); showServerMenu(e.currentTarget, server); }
+    }, [icon('more')])
   );
 
-  card.addEventListener('dblclick', (e) => {
-    if (e.target.closest('button, .menu')) return;
-    connect(server, card);
-  });
-  card.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && e.target === card) connect(server, card);
-  });
-  return card;
+  section.append(el('header', { class: 'server-head' }, [
+    el('div', { class: 'server-id' }, [
+      el('div', { class: 'server-line' }, [el('h2', { text: server.name }), statusBadge(st)]),
+      el('div', { class: 'server-sub' }, [el('span', { class: 'server-url', text: server.url, title: server.url }), ...userBits])
+    ]),
+    el('div', { class: 'server-actions' }, actions)
+  ]));
+
+  const worlds = worldsOf(server, st);
+  if (worlds.length) {
+    section.append(el('div', { class: 'worlds' }, worlds.map((w) => worldCard(server, w, st))));
+    if (server.hasAdminKey && st && st.online && st.active && !server.worldsCheckedAt) {
+      section.append(el('p', { class: 'note', text: tr('worldsActiveOnly') }));
+    }
+  } else if (st && !st.checking) {
+    const box = el('div', { class: 'no-worlds' }, [
+      el('strong', { text: st.online ? tr('noWorldsTitle') : tr('statusOffline') }),
+      el('span', { text: st.online ? tr(server.hasAdminKey ? 'noWorldsAdmin' : 'noWorldsPlayer') : (st.error || '') })
+    ]);
+    if (st.online && server.hasAdminKey) {
+      box.append(el('button', { class: 'btn primary small', type: 'button', onclick: (e) => refreshWorlds(server, e.currentTarget) }, [icon('refresh'), tr('refreshWorlds')]));
+    } else if (st.online) {
+      box.append(el('button', { class: 'btn small', type: 'button', onclick: () => api.connect(server.id) }, [icon('play'), tr('connect')]));
+    }
+    section.append(box);
+  }
+  return section;
 }
 
 function render() {
   closeMenu();
-  const grid = $('#server-grid');
-  grid.replaceChildren(...servers.map(renderCard));
+  const list = $('#server-list');
+  list.replaceChildren(...servers.map(renderServer));
   $('#empty').hidden = servers.length > 0;
-  grid.hidden = servers.length === 0;
-  $('#server-count').textContent = servers.length ? String(servers.length) : '';
+  list.hidden = servers.length === 0;
 }
 
-function updateCard(id) {
+function updateServer(id) {
   const server = servers.find((s) => s.id === id);
-  const old = document.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
+  const old = document.querySelector(`.server[data-id="${CSS.escape(id)}"]`);
   if (!server || !old) return;
   if (openMenu && openMenu.dataset.for === id) closeMenu();
-  const hadFocus = document.activeElement === old;
-  const fresh = renderCard(server);
-  old.replaceWith(fresh);
-  if (hadFocus) fresh.focus();
+  old.replaceWith(renderServer(server));
+}
+
+async function updateInstallStats(id) {
+  const stats = await api.installStats(id).catch(() => null);
+  installStats.set(id, stats);
+  updateServer(id);
 }
 
 async function refreshStatus(id) {
   statuses.set(id, { checking: true });
-  updateCard(id);
+  updateServer(id);
   const st = await api.status(id).catch((err) => ({ online: false, error: String(err) }));
   statuses.set(id, st);
-  updateCard(id);
+  updateServer(id);
+}
+
+async function refreshWorlds(server, button) {
+  button?.setAttribute('disabled', '');
+  try {
+    const result = await api.refreshWorlds(server.id);
+    if (result?.error) {
+      toast(tr(`adminError_${result.error}`));
+    } else if (result?.worldActive) {
+      toast(tr('worldsActiveOnly'));
+    } else {
+      toast(tr('worldsUpdated'));
+    }
+    servers = await api.listServers();
+    await refreshStatus(server.id);
+  } finally {
+    button?.removeAttribute('disabled');
+  }
 }
 
 function refreshAll() {
-  for (const s of servers) refreshStatus(s.id);
+  for (const s of servers) {
+    refreshStatus(s.id);
+    updateInstallStats(s.id);
+  }
 }
 
 async function loadServers() {
@@ -280,6 +393,11 @@ function openServerDialog(server) {
   pw.placeholder = server?.hasPassword ? tr('passwordKeep') : tr('passwordPlaceholder');
   $('#clear-pw-row').hidden = !server?.hasPassword;
 
+  const key = form.elements.adminKey;
+  key.placeholder = server?.hasAdminKey ? tr('adminKeyKeep') : tr('adminKeyPlaceholder');
+  $('#clear-key-row').hidden = !server?.hasAdminKey;
+  key.disabled = !info.storage.available;
+
   const warn = $('#storage-warning');
   warn.hidden = true;
   pw.disabled = false;
@@ -307,6 +425,8 @@ async function submitServer(event) {
     username: f.username.value,
     password: f.password.value,
     clearPassword: f.clearPassword.checked,
+    adminKey: f.adminKey.value,
+    clearAdminKey: f.clearAdminKey.checked,
     autoLogin: f.autoLogin.checked,
     allowInvalidCert: f.allowInvalidCert.checked
   };
@@ -362,10 +482,12 @@ async function saveSettings() {
 // Confirm dialog
 // ---------------------------------------------------------------------------
 
-function confirmDialog(text) {
+function confirmDialog(text, okLabel) {
   return new Promise((resolve) => {
     const dlg = $('#dlg-confirm');
     $('#confirm-text').textContent = text;
+    $('#confirm-ok').textContent = okLabel || tr('delete');
+    $('#confirm-ok').className = okLabel && okLabel !== tr('delete') ? 'btn primary' : 'btn danger';
     dlg.returnValue = '';
     dlg.addEventListener('close', () => resolve(dlg.returnValue === 'ok'), { once: true });
     dlg.showModal();
@@ -413,7 +535,7 @@ async function boot() {
   applyStrings();
   wire();
   await loadServers();
-  const first = document.querySelector('.card');
+  const first = document.querySelector('.world');
   if (first) first.focus();
 }
 

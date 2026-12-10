@@ -352,3 +352,120 @@ main { flex: 1; overflow: auto; padding: 26px 32px 32px; }
   .topbar, main, .footer { padding-left: 20px; padding-right: 20px; }
   .row-2 { grid-template-columns: 1fr; }
 }
+
+/* ---------- servers and worlds ---------- */
+
+.server-list { display: flex; flex-direction: column; gap: 30px; }
+
+.server { position: relative; }
+
+.server-head {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+.server-head .menu { top: 100%; right: 0; bottom: auto; margin-top: 6px; }
+.server-id { min-width: 0; }
+.server-line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.server-line h2 { font-size: 20px; color: var(--text); }
+.server-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.server-url { font-family: var(--mono); color: var(--faint); max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.server-sub .who, .server-sub .installed { display: inline-flex; align-items: center; gap: 5px; }
+.server-sub .ico { width: 14px; height: 14px; }
+.server-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+
+.worlds {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 18px;
+}
+
+.world {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .28);
+  outline: none;
+  transition: border-color .15s, transform .15s, box-shadow .15s;
+}
+.world:hover { border-color: var(--border-strong); transform: translateY(-2px); box-shadow: 0 14px 30px rgba(0, 0, 0, .38); }
+.world:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(233, 162, 59, .25); }
+.world.is-active { border-color: rgba(233, 162, 59, .55); }
+.world.is-offline { opacity: .6; }
+
+.cover {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background:
+    radial-gradient(120% 90% at 30% 20%, rgba(233, 162, 59, .22), transparent 60%),
+    linear-gradient(160deg, #2b1f16, #120d0a);
+  overflow: hidden;
+}
+.cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; }
+.cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: linear-gradient(to top, rgba(14, 10, 8, .75), transparent 55%);
+}
+.cover-mark { position: absolute; left: 50%; top: 50%; width: 54px !important; height: 54px !important; transform: translate(-50%, -50%); color: rgba(255, 210, 127, .35); }
+.world-state {
+  position: absolute;
+  left: 10px;
+  bottom: 9px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px 3px 8px;
+  border-radius: 999px;
+  background: rgba(10, 8, 6, .7);
+  border: 1px solid rgba(255, 255, 255, .12);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  backdrop-filter: blur(4px);
+}
+.world-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+.world-state.on { color: var(--ok); }
+.world-state.on::before { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+
+.world-body { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 14px; flex: 1; }
+.world-title { font-size: 17px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.world-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 24px; }
+.world-meta .when { color: var(--faint); font-size: 12px; }
+.world-actions { margin-top: auto; display: flex; }
+.world-actions .btn { flex: 1; }
+
+.no-worlds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 16px 18px;
+  border-radius: var(--radius);
+  border: 1px dashed var(--border-strong);
+  color: var(--muted);
+}
+.no-worlds strong { color: var(--text); font-family: var(--serif); font-size: 16px; font-weight: 600; }
+.no-worlds span { flex: 1; min-width: 220px; }
+
+.note { margin: 12px 2px 0; color: var(--faint); font-size: 12.5px; }
+.cover-mark svg { width: 100%; height: 100%; }
