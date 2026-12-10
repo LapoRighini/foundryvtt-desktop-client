@@ -1,0 +1,31 @@
+{
+  "name": "fvtt-desktop-client",
+  "productName": "FVTT Desktop Client",
+  "version": "1.0.0",
+  "description": "Client desktop non ufficiale per collegarsi ai server Foundry Virtual Tabletop",
+  "main": "src/main/main.js",
+  "desktopName": "fvtt-desktop-client.desktop",
+  "homepage": "https://github.com/LapoRighini/foundryvtt-desktop-client",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/LapoRighini/foundryvtt-desktop-client.git"
+  },
+  "author": {
+    "name": "Lapo Righini",
+    "email": "laporighini@users.noreply.github.com"
+  },
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "install-electron && electron .",
+    "check": "node scripts/check.js",
+    "icons": "bash scripts/make-icons.sh",
+    "dist": "electron-builder --publish never",
+    "dist:linux": "electron-builder --linux --publish never",
+    "dist:win": "electron-builder --win --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  }
+}

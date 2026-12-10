@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FVTT Desktop Client</title>
+  <link rel="stylesheet" href="launcher.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img class="brand-mark" src="../../assets/icon.png" alt="" width="44" height="44">
+      <div>
+        <h1 id="app-name">FVTT Desktop Client</h1>
+        <p class="subtitle" data-i18n="appSubtitle"></p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button class="btn ghost icon-only" id="btn-refresh" data-i18n-title="refresh" type="button"></button>
+      <button class="btn ghost icon-only" id="btn-settings" data-i18n-title="settings" type="button"></button>
+      <button class="btn primary" id="btn-add" type="button"><span class="ico" data-icon="plus"></span><span data-i18n="addServer"></span></button>
+    </div>
+  </header>
+
+  <main>
+    <div class="section-head">
+      <h2 data-i18n="servers"></h2>
+      <span class="count" id="server-count"></span>
+    </div>
+    <section id="server-grid" class="grid" aria-live="polite"></section>
+
+    <section id="empty" class="empty" hidden>
+      <img src="../../assets/icon.png" alt="" width="96" height="96">
+      <h3 data-i18n="noServersTitle"></h3>
+      <p data-i18n="noServersText"></p>
+      <button class="btn primary" id="btn-add-empty" type="button"><span class="ico" data-icon="plus"></span><span data-i18n="addServer"></span></button>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span data-i18n="unofficial"></span>
+    <span class="dot-sep">·</span>
+    <span><strong data-i18n="shortcuts"></strong>: <span data-i18n="shortcutsList"></span></span>
+    <span class="spacer"></span>
+    <span id="version"></span>
+  </footer>
+
+  <!-- Add / edit server -->
+  <dialog id="dlg-server" class="modal">
+    <form id="form-server" method="dialog" novalidate>
+      <h3 id="server-title"></h3>
+      <input type="hidden" name="id">
+
+      <label class="field">
+        <span data-i18n="name"></span>
+        <input name="name" type="text" autocomplete="off" maxlength="80" required data-i18n-placeholder="namePlaceholder">
+      </label>
+
+      <label class="field">
+        <span data-i18n="url"></span>
+        <input name="url" type="url" autocomplete="off" spellcheck="false" required data-i18n-placeholder="urlPlaceholder">
+        <small class="hint" data-i18n="urlHint"></small>
+      </label>
+
+      <div class="row-2">
+        <label class="field">
+          <span data-i18n="username"></span>
+          <input name="username" type="text" autocomplete="off" spellcheck="false" data-i18n-placeholder="usernamePlaceholder">
+        </label>
+        <label class="field">
+          <span data-i18n="password"></span>
+          <span class="pw-wrap">
+            <input name="password" type="password" autocomplete="new-password">
+            <button type="button" class="btn ghost small" id="btn-toggle-pw"></button>
+          </span>
+        </label>
+      </div>
+      <small class="hint warn" id="storage-warning" hidden></small>
+      <label class="check" id="clear-pw-row" hidden>
+        <input type="checkbox" name="clearPassword">
+        <span data-i18n="passwordClear"></span>
+      </label>
+
+      <label class="check">
+        <input type="checkbox" name="autoLogin">
+        <span><span data-i18n="autoLogin"></span><small class="hint" data-i18n="autoLoginHint"></small></span>
+      </label>
+
+      <label class="check">
+        <input type="checkbox" name="allowInvalidCert">
+        <span><span data-i18n="allowInvalidCert"></span><small class="hint" data-i18n="allowInvalidCertHint"></small></span>
+      </label>
+
+      <p class="form-error" id="server-error" role="alert"></p>
+
+      <div class="actions">
+        <button class="btn ghost" type="button" data-close data-i18n="cancel"></button>
+        <button class="btn primary" type="submit" data-i18n="save"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Settings -->
+  <dialog id="dlg-settings" class="modal">
+    <form id="form-settings" method="dialog">
+      <h3 data-i18n="settings"></h3>
+
+      <label class="field">
+        <span data-i18n="language"></span>
+        <select name="language">
+          <option value="auto" data-i18n="languageAuto"></option>
+          <option value="it">Italiano</option>
+          <option value="en">English</option>
+        </select>
+      </label>
+
+      <h4 data-i18n="performance"></h4>
+      <label class="check">
+        <input type="checkbox" name="hardwareAcceleration">
+        <span><span data-i18n="hardwareAcceleration"></span><small class="hint" data-i18n="hardwareAccelerationHint"></small></span>
+      </label>
+      <label class="check">
+        <input type="checkbox" name="ignoreGpuBlocklist">
+        <span><span data-i18n="ignoreGpuBlocklist"></span><small class="hint" data-i18n="ignoreGpuBlocklistHint"></small></span>
+      </label>
+      <label class="check">
+        <input type="checkbox" name="unlockFrameRate">
+        <span><span data-i18n="unlockFrameRate"></span><small class="hint" data-i18n="unlockFrameRateHint"></small></span>
+      </label>
+      <label class="check" id="row-x11">
+        <input type="checkbox" name="forceX11">
+        <span><span data-i18n="forceX11"></span><small class="hint" data-i18n="forceX11Hint"></small></span>
+      </label>
+
+      <h4 data-i18n="behaviour"></h4>
+      <label class="check">
+        <input type="checkbox" name="startFullscreen">
+        <span data-i18n="startFullscreen"></span>
+      </label>
+      <label class="check">
+        <input type="checkbox" name="autoConnectLast">
+        <span data-i18n="autoConnectLast"></span>
+      </label>
+
+      <div class="restart-banner" id="restart-banner" hidden>
+        <span data-i18n="restartNeeded"></span>
+        <button class="btn primary small" type="button" id="btn-restart" data-i18n="restartNow"></button>
+      </div>
+
+      <div class="actions">
+        <button class="btn ghost" type="button" data-close data-i18n="close"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Confirm -->
+  <dialog id="dlg-confirm" class="modal small">
+    <form method="dialog">
+      <p id="confirm-text"></p>
+      <div class="actions">
+        <button class="btn ghost" value="cancel" data-i18n="cancel"></button>
+        <button class="btn danger" value="ok" data-i18n="delete"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script src="launcher.js"></script>
+</body>
+</html>

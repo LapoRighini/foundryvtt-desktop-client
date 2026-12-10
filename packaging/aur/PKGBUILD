@@ -1,0 +1,41 @@
+# Maintainer: Lapo Righini <laporighini@users.noreply.github.com>
+#
+# Binary package built from the release tarball. Publish it on the AUR as
+# "fvtt-desktop-client-bin" once the GitHub repository is public, then run
+# `updpkgsums && makepkg --printsrcinfo > .SRCINFO` at every release.
+
+pkgname=fvtt-desktop-client-bin
+_pkgname=fvtt-desktop-client
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Unofficial desktop client for Foundry Virtual Tabletop servers"
+arch=('x86_64')
+url="https://github.com/LapoRighini/foundryvtt-desktop-client"
+license=('MIT')
+depends=('gtk3' 'nss' 'alsa-lib' 'libcups' 'mesa' 'at-spi2-core' 'libxcomposite'
+         'libxdamage' 'libxrandr' 'libxkbcommon' 'systemd-libs' 'xdg-utils')
+optdepends=('libsecret: store saved passwords in the system keyring'
+            'gnome-keyring: keyring for desktops without one'
+            'kwallet: keyring on KDE Plasma')
+provides=("${_pkgname}")
+conflicts=("${_pkgname}")
+options=('!strip' '!debug')
+source=("${url}/releases/download/v${pkgver}/${_pkgname}-${pkgver}-linux-x64.tar.gz"
+        "${_pkgname}.desktop"
+        "icon-${pkgver}.png::${url}/raw/v${pkgver}/build/icons/512x512.png")
+sha256sums=('SKIP'
+            'SKIP'
+            'SKIP')
+
+package() {
+  install -dm755 "${pkgdir}/opt/${_pkgname}"
+  cp -a "${srcdir}/${_pkgname}-${pkgver}-linux-x64/." "${pkgdir}/opt/${_pkgname}/"
+  chmod 4755 "${pkgdir}/opt/${_pkgname}/chrome-sandbox"
+
+  install -dm755 "${pkgdir}/usr/bin"
+  ln -s "/opt/${_pkgname}/${_pkgname}" "${pkgdir}/usr/bin/${_pkgname}"
+
+  install -Dm644 "${srcdir}/${_pkgname}.desktop" "${pkgdir}/usr/share/applications/${_pkgname}.desktop"
+  install -Dm644 "${srcdir}/icon-${pkgver}.png" "${pkgdir}/usr/share/icons/hicolor/512x512/apps/${_pkgname}.png"
+  install -Dm644 "${pkgdir}/opt/${_pkgname}/LICENSE.electron.txt" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE.electron.txt"
+}

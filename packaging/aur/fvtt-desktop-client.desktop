@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=FVTT Desktop Client
+GenericName=Virtual Tabletop Client
+Comment=Client desktop per Foundry Virtual Tabletop
+Exec=fvtt-desktop-client %U
+Icon=fvtt-desktop-client
+Terminal=false
+Type=Application
+Categories=Game;
+Keywords=foundry;vtt;tabletop;rpg;dnd;gdr;
+StartupWMClass=fvtt-desktop-client
