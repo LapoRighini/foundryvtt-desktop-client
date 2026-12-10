@@ -84,6 +84,8 @@ jobs:
         with:
           draft: false
           generate_release_notes: true
+          # a release created from the GitHub page keeps its own notes
+          append_body: true
           files: |
             dist/*.AppImage
             dist/*.deb
