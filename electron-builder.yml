@@ -1,3 +1,5 @@
+# Keep this id even after the GitHub rename: Windows uses it to recognise the
+# installed app (NSIS uninstall key, taskbar grouping) and to update it in place.
 appId: io.github.laporighini.fvttdesktop
 productName: FVTT Desktop Client
 copyright: Copyright © 2026 Lapo Righini
@@ -26,7 +28,7 @@ linux:
   description: >-
     Client desktop non ufficiale per collegarsi ai server Foundry Virtual Tabletop:
     elenco server, accesso automatico, finestre di gioco dedicate e impostazioni GPU.
-  maintainer: Lapo Righini <laporighini@users.noreply.github.com>
+  maintainer: Lapo Righini <solaire97@users.noreply.github.com>
   vendor: Lapo Righini
   desktop:
     entry:
@@ -113,6 +115,6 @@ portable:
 
 publish:
   provider: github
-  owner: LapoRighini
+  owner: Solaire97
   repo: foundryvtt-desktop-client
   releaseType: release

@@ -1,4 +1,4 @@
-# Maintainer: Lapo Righini <laporighini@users.noreply.github.com>
+# Maintainer: Lapo Righini <solaire97@users.noreply.github.com>
 #
 # Binary package built from the release tarball. Publish it on the AUR as
 # "fvtt-desktop-client-bin" once the GitHub repository is public, then run
@@ -10,7 +10,7 @@ pkgver=1.0.0
 pkgrel=1
 pkgdesc="Unofficial desktop client for Foundry Virtual Tabletop servers"
 arch=('x86_64')
-url="https://github.com/LapoRighini/foundryvtt-desktop-client"
+url="https://github.com/Solaire97/foundryvtt-desktop-client"
 license=('MIT')
 depends=('gtk3' 'nss' 'alsa-lib' 'libcups' 'mesa' 'at-spi2-core' 'libxcomposite'
          'libxdamage' 'libxrandr' 'libxkbcommon' 'systemd-libs' 'xdg-utils')

@@ -1,18 +1,18 @@
 {
   "name": "fvtt-desktop-client",
   "productName": "FVTT Desktop Client",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Client desktop non ufficiale per collegarsi ai server Foundry Virtual Tabletop",
   "main": "src/main/main.js",
   "desktopName": "fvtt-desktop-client.desktop",
-  "homepage": "https://github.com/LapoRighini/foundryvtt-desktop-client",
+  "homepage": "https://github.com/Solaire97/foundryvtt-desktop-client",
   "repository": {
     "type": "git",
-    "url": "https://github.com/LapoRighini/foundryvtt-desktop-client.git"
+    "url": "https://github.com/Solaire97/foundryvtt-desktop-client.git"
   },
   "author": {
     "name": "Lapo Righini",
-    "email": "laporighini@users.noreply.github.com"
+    "email": "solaire97@users.noreply.github.com"
   },
   "license": "MIT",
   "private": true,

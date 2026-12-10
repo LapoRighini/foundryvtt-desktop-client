@@ -17,7 +17,7 @@ const { app, net, shell, Notification } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const OWNER = 'LapoRighini';
+const OWNER = 'Solaire97';
 const REPO = 'foundryvtt-desktop-client';
 const RELEASES_PAGE = `https://github.com/${OWNER}/${REPO}/releases/latest`;
 const LATEST_API = `https://api.github.com/repos/${OWNER}/${REPO}/releases/latest`;
