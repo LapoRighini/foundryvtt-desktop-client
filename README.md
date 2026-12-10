@@ -22,6 +22,11 @@ Pick a world from your servers and play. The game runs on your computer, with it
 - Media files are served from disk immediately and checked against the server at most once a day. Code is checked once per session with a conditional request, so updated systems and modules are never stale. Pages, the API, socket.io and uploads always go to the server.
 - The space used is shown for each server, and can be freed from the menu.
 
+### Automatic updates
+- Installed copies update themselves from the GitHub releases: the Windows installer and the AppImage download in the background and install when you close the app; `.deb` and `.pacman` packages download in the background and install from the world chooser (your system asks for the administrator password).
+- The portable Windows exe, the `tar.gz` archive and the AUR package can't replace themselves: the client tells you when a new release is out and opens its download page.
+- Checks run at startup and every 6 hours; automatic download can be turned off in the settings. Details are logged to `logs/updater.log`.
+
 ### Desktop app comforts
 - Separate session per server (cookies, cache and data never mix).
 - Audio/video chat permissions (microphone, webcam), clipboard, notifications and pointer lock, granted only to the configured server.
