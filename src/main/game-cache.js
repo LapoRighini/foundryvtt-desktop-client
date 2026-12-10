@@ -54,10 +54,31 @@ function toHeaders(raw, { dropEncoding = false } = {}) {
 }
 
 /**
+ * Origin and Referer as Chromium would send them. Intercepted requests carry
+ * the page in `referrer` but lose both headers, and servers such as Foundry 14
+ * refuse a POST to /join without a same-origin Origin (400 Bad Request).
+ */
+function sourceHeaders(req) {
+  let page;
+  try { page = new URL(req.referrer); } catch { return {}; }
+  if (page.protocol !== 'http:' && page.protocol !== 'https:') return {};
+  let target;
+  try { target = new URL(req.url); } catch { return {}; }
+  const sameOrigin = page.origin === target.origin;
+  const out = {};
+  // Browsers send Origin on every non-GET/HEAD request and on cross-origin requests.
+  if ((req.method !== 'GET' && req.method !== 'HEAD') || !sameOrigin) out.origin = page.origin;
+  // Default policy strict-origin-when-cross-origin.
+  if (sameOrigin) out.referer = page.href.split('#')[0];
+  else if (!(page.protocol === 'https:' && target.protocol === 'http:')) out.referer = `${page.origin}/`;
+  return out;
+}
+
+/**
  * Low-level request through the session's network stack, bypassing our own
  * handler. Redirects are returned, not followed, so the page sees them.
  */
-function rawRequest(ses, { method = 'GET', url, headers = [], body = null }) {
+function rawRequest(ses, { method = 'GET', url, headers = [], body = null, origin, referer }) {
   return new Promise((resolve, reject) => {
     let settled = false;
     const done = (fn, value) => { if (!settled) { settled = true; fn(value); } };
@@ -67,11 +88,16 @@ function rawRequest(ses, { method = 'GET', url, headers = [], body = null }) {
       session: ses,
       redirect: 'manual',
       credentials: 'include',
-      bypassCustomProtocolHandlers: true
+      bypassCustomProtocolHandlers: true,
+      ...(origin ? { origin } : {})
     });
     for (const [k, v] of headers) {
-      if (SKIP_REQUEST_HEADERS.has(k.toLowerCase())) continue;
+      const key = k.toLowerCase();
+      if (SKIP_REQUEST_HEADERS.has(key) || key === 'origin' || key === 'referer') continue;
       try { req.setHeader(k, v); } catch { /* forbidden header */ }
+    }
+    if (referer) {
+      try { req.setHeader('Referer', referer); } catch { /* not allowed by this Electron */ }
     }
     req.on('redirect', (status, _method, redirectUrl, responseHeaders) => {
       req.abort();
@@ -108,7 +134,7 @@ async function passthrough(ses, req) {
   if (req.method !== 'GET' && req.method !== 'HEAD' && req.body) {
     body = Buffer.from(await req.arrayBuffer());
   }
-  const result = await rawRequest(ses, { method: req.method, url: req.url, headers: [...req.headers], body });
+  const result = await rawRequest(ses, { method: req.method, url: req.url, headers: [...req.headers], body, ...sourceHeaders(req) });
   return toResponse(result, req.method);
 }
 
@@ -385,7 +411,7 @@ class GameCache {
     if (req.headers.get('range')) return passthrough(this.ses, req);
 
     const headers = [...req.headers].filter(([k]) => !CONDITIONAL.has(k.toLowerCase()));
-    const result = await rawRequest(this.ses, { url: req.url, headers });
+    const result = await rawRequest(this.ses, { url: req.url, headers, ...sourceHeaders(req) });
     const kind = this.cacheable(result, req.url);
     if (!kind) return toResponse(result, 'GET');
 
@@ -437,4 +463,4 @@ class GameCache {
   }
 }
 
-module.exports = { GameCache, passthrough, kindOf, parseRange };
+module.exports = { GameCache, passthrough, kindOf, parseRange, sourceHeaders };

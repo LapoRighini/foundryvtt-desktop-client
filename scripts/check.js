@@ -79,3 +79,9 @@ assert.deepEqual(cache.parseRange('bytes=900-', 1000), { start: 900, end: 999 })
 assert.deepEqual(cache.parseRange('bytes=-100', 1000), { start: 900, end: 999 });
 assert.equal(cache.parseRange('bytes=2000-', 1000), 'invalid');
 console.log('game-cache ok');
+
+const page = { method: 'POST', url: 'https://f.example.com/join', referrer: 'https://f.example.com/join' };
+assert.deepEqual(cache.sourceHeaders(page), { origin: 'https://f.example.com', referer: 'https://f.example.com/join' });
+assert.deepEqual(cache.sourceHeaders({ ...page, method: 'GET', url: 'https://f.example.com/maps/a.webp' }), { referer: 'https://f.example.com/join' });
+assert.deepEqual(cache.sourceHeaders({ ...page, referrer: '' }), {});
+console.log('origin/referer ok');
