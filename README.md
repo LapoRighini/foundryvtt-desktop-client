@@ -98,6 +98,7 @@ npm run dist:win       # NSIS installer and portable exe in dist/
 - Building the Windows packages on Linux needs Wine, including 32-bit Wine for the NSIS installer. Letting GitHub Actions do it is easier.
 - Icons are generated from `build/icon.svg` with `npm run icons` (needs `rsvg-convert` and ImageMagick).
 - Set `FVTT_DEBUG=1` to log the world launch steps to the terminal.
+- If a login or another write request is refused by the server (HTTP 400 and the like), the client prints what it sent and what the server answered in the game window's console (`F12`) and appends it to `logs/network.log` in the settings folder. Passwords and other body values are never written. Turning off *Install code and assets on this PC* removes the request handler altogether, so everything goes to the server exactly as Chromium sends it.
 
 ## Automatic releases
 

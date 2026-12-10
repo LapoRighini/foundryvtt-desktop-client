@@ -9,14 +9,16 @@ const {
   safeStorage,
   screen,
   session,
-  shell
+  shell,
+  webContents
 } = require('electron');
+const fs = require('node:fs');
 const path = require('node:path');
 
 const store = require('./store');
 const i18n = require('./i18n');
 const netUtils = require('./net-utils');
-const { GameCache } = require('./game-cache');
+const { GameCache, setReporter } = require('./game-cache');
 const worldAdmin = require('./world-admin');
 
 const { t } = i18n;
@@ -131,6 +133,33 @@ function cacheFor(server) {
   }
   return cache;
 }
+
+// A failed write request (typically a login answered with 400) is written to
+// logs/network.log and shown in the game window's console with what was sent
+// and what the server answered. Passwords and other body values are never kept.
+const NET_LOG_MAX = 256 * 1024;
+
+async function reportNetworkFailure(entry, ses) {
+  try {
+    entry.sent.cookies = (await ses.cookies.get({ url: entry.url })).map((c) => c.name);
+  } catch { /* cookie names are a bonus */ }
+  try {
+    const file = path.join(app.getPath('userData'), 'logs', 'network.log');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (fs.existsSync(file) && fs.statSync(file).size > NET_LOG_MAX) fs.renameSync(file, `${file}.old`);
+    fs.appendFileSync(file, `${JSON.stringify(entry)}\n`);
+  } catch { /* the log is best effort */ }
+
+  const text = `[${app.getName()}] ${entry.method} ${entry.url} -> ${entry.status} ${entry.statusText}\n`
+    + `sent: ${JSON.stringify(entry.sent)}\nreply: ${JSON.stringify(entry.reply)}`;
+  if (process.env.FVTT_DEBUG) console.log(text);
+  for (const wc of webContents.getAllWebContents()) {
+    if (wc.isDestroyed() || wc.session !== ses) continue;
+    wc.mainFrame?.executeJavaScript(`console.warn(${JSON.stringify(text)})`).catch(() => {});
+  }
+}
+
+setReporter(reportNetworkFailure);
 
 /** Permissions, certificates and, if enabled, the local installation handler. */
 function prepareSession(server) {

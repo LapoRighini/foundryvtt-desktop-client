@@ -22,6 +22,7 @@ const fsp = fs.promises;
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { PassThrough, Readable } = require('node:stream');
+const { siteOf } = require('./net-utils');
 
 const DAY = 24 * 60 * 60 * 1000;
 const MAX_FILE = 1024 ** 3; // never keep single files above 1 GiB
@@ -53,32 +54,95 @@ function toHeaders(raw, { dropEncoding = false } = {}) {
   return h;
 }
 
+function pageOf(req) {
+  let page;
+  try { page = new URL(req.referrer); } catch { return null; }
+  return page.protocol === 'http:' || page.protocol === 'https:' ? page : null;
+}
+
+const isRead = (method) => method === 'GET' || method === 'HEAD';
+
 /**
  * Origin and Referer as Chromium would send them. Intercepted requests carry
  * the page in `referrer` but lose both headers, and servers such as Foundry 14
  * refuse a POST to /join without a same-origin Origin (400 Bad Request).
+ * `ownOrigin` is the game server: a write request to it whose referrer was
+ * stripped by the page's policy is still same-origin, and still sends Origin.
  */
-function sourceHeaders(req) {
-  let page;
-  try { page = new URL(req.referrer); } catch { return {}; }
-  if (page.protocol !== 'http:' && page.protocol !== 'https:') return {};
+function sourceHeaders(req, ownOrigin) {
   let target;
   try { target = new URL(req.url); } catch { return {}; }
+  const page = pageOf(req);
+  if (!page) {
+    return !isRead(req.method) && ownOrigin && target.origin === ownOrigin ? { origin: ownOrigin } : {};
+  }
   const sameOrigin = page.origin === target.origin;
   const out = {};
   // Browsers send Origin on every non-GET/HEAD request and on cross-origin requests.
-  if ((req.method !== 'GET' && req.method !== 'HEAD') || !sameOrigin) out.origin = page.origin;
+  if (!isRead(req.method) || !sameOrigin) out.origin = page.origin;
   // Default policy strict-origin-when-cross-origin.
   if (sameOrigin) out.referer = page.href.split('#')[0];
   else if (!(page.protocol === 'https:' && target.protocol === 'http:')) out.referer = `${page.origin}/`;
   return out;
 }
 
+const FONT_EXT = /\.(woff2?|ttf|otf|eot)$/i;
+const SCRIPT_EXT = /\.(m?js)$/i;
+
+/**
+ * Sec-Fetch-Site / Mode / Dest / User as Chromium would send them. Requests
+ * made through net.request always say "no-cors, empty", and a page-less
+ * request says site "none": a POST that claims to be a no-cors fetch from
+ * nowhere is exactly what servers with CSRF protection turn away. Electron
+ * hands the handler no mode or destination, so they are inferred from what
+ * the page really sent (Accept, Upgrade-Insecure-Requests, method, extension).
+ */
+function fetchMetadata(req, ownOrigin) {
+  let target;
+  try { target = new URL(req.url); } catch { return {}; }
+  const accept = String(req.headers.get('accept') || '').toLowerCase();
+  const navigation = req.headers.get('upgrade-insecure-requests') === '1' && /^(text\/html|application\/xhtml)/.test(accept);
+  const page = pageOf(req);
+
+  let site;
+  if (page) {
+    if (page.origin === target.origin) site = 'same-origin';
+    else if (siteOf(page.hostname) === siteOf(target.hostname) && page.protocol === target.protocol) site = 'same-site';
+    else site = 'cross-site';
+  } else if (navigation) {
+    site = 'none';
+  } else {
+    site = !ownOrigin || target.origin === ownOrigin ? 'same-origin' : 'cross-site';
+  }
+
+  if (navigation) {
+    const out = { 'Sec-Fetch-Site': site, 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' };
+    if (!page || !isRead(req.method)) out['Sec-Fetch-User'] = '?1';
+    return out;
+  }
+  let mode = 'cors';
+  let dest = 'empty';
+  if (isRead(req.method)) {
+    if (accept.startsWith('text/css')) { mode = 'no-cors'; dest = 'style'; }
+    else if (accept.startsWith('image/')) { mode = 'no-cors'; dest = 'image'; }
+    else if (FONT_EXT.test(target.pathname)) dest = 'font';
+    else if (SCRIPT_EXT.test(target.pathname)) dest = 'script';
+  }
+  // Claiming "cors" makes the network stack enforce CORS on the response. That
+  // is right for the game's own server, but it would block images, scripts
+  // and fetches from other hosts, which this handler has always let through.
+  if (site !== 'same-origin') mode = 'no-cors';
+  return { 'Sec-Fetch-Site': site, 'Sec-Fetch-Mode': mode, 'Sec-Fetch-Dest': dest };
+}
+
 /**
  * Low-level request through the session's network stack, bypassing our own
  * handler. Redirects are returned, not followed, so the page sees them.
  */
-function rawRequest(ses, { method = 'GET', url, headers = [], body = null, origin, referer }) {
+function rawRequest(ses, { method = 'GET', url, headers = [], body = null, origin, referer, meta }) {
+  // A request that says "cors" needs an initiator; for a same-origin one that
+  // is the server itself (and no Origin header is added to a GET).
+  if (!origin && meta?.['Sec-Fetch-Mode'] === 'cors') origin = new URL(url).origin;
   return new Promise((resolve, reject) => {
     let settled = false;
     const done = (fn, value) => { if (!settled) { settled = true; fn(value); } };
@@ -98,6 +162,14 @@ function rawRequest(ses, { method = 'GET', url, headers = [], body = null, origi
     }
     if (referer) {
       try { req.setHeader('Referer', referer); } catch { /* not allowed by this Electron */ }
+    }
+    for (const [k, v] of Object.entries(meta || {})) {
+      try { req.setHeader(k, v); } catch { /* not allowed by this Electron */ }
+    }
+    // The network stack adds Origin itself for fetch/XHR but not once the
+    // request says it is a navigation (a form POST), so state it for writes.
+    if (origin && method !== 'GET' && method !== 'HEAD') {
+      try { req.setHeader('Origin', origin); } catch { /* not allowed by this Electron */ }
     }
     req.on('redirect', (status, _method, redirectUrl, responseHeaders) => {
       req.abort();
@@ -128,13 +200,78 @@ function toResponse(result, method) {
   });
 }
 
+// Failed write requests (a login that answers 400, say) are reported with what
+// was sent and what the server said, so the cause can be read instead of guessed.
+let reporter = null;
+
+function setReporter(fn) {
+  reporter = typeof fn === 'function' ? fn : null;
+}
+
+const REPORT_HEADERS = ['origin', 'referer', 'content-type', 'accept', 'sec-fetch-site', 'sec-fetch-mode', 'sec-fetch-dest', 'sec-fetch-user'];
+const REPLY_HEADERS = ['content-type', 'server', 'via', 'cf-ray', 'www-authenticate', 'x-powered-by'];
+const MAX_REPORTED_BODY = 1000;
+
+/**
+ * Plain description of a failed request: the headers that reached the network
+ * stack, the shape of the body (never its values) and the server's answer.
+ */
+function describeFailure(req, sent, body, result, replyBody) {
+  const u = new URL(req.url);
+  let bodyKeys = null;
+  if (/json/i.test(sent['content-type'] || '')) {
+    try {
+      const parsed = JSON.parse(body.toString('utf8'));
+      if (parsed && typeof parsed === 'object') bodyKeys = Object.keys(parsed);
+    } catch { /* not JSON */ }
+  }
+  const pick = (get, names) => Object.fromEntries(names.map((n) => [n, get(n)]).filter(([, v]) => v));
+  return {
+    time: new Date().toISOString(),
+    method: req.method,
+    url: `${u.origin}${u.pathname}`,
+    status: result.status,
+    statusText: result.statusText || '',
+    sent: { ...pick((n) => sent[n], REPORT_HEADERS), bodyBytes: body.length, bodyKeys },
+    reply: {
+      ...pick((n) => first(result.headers[n]), REPLY_HEADERS),
+      body: replyBody.toString('utf8').replace(/\s+/g, ' ').trim().slice(0, MAX_REPORTED_BODY)
+    }
+  };
+}
+
 /** Forwards a request to the network unchanged (cookies, redirects, body). */
-async function passthrough(ses, req) {
+async function passthrough(ses, req, ownOrigin) {
   let body = null;
-  if (req.method !== 'GET' && req.method !== 'HEAD' && req.body) {
+  if (!isRead(req.method) && req.body) {
     body = Buffer.from(await req.arrayBuffer());
   }
-  const result = await rawRequest(ses, { method: req.method, url: req.url, headers: [...req.headers], body, ...sourceHeaders(req) });
+  const extra = { ...sourceHeaders(req, ownOrigin), meta: fetchMetadata(req, ownOrigin) };
+  const result = await rawRequest(ses, { method: req.method, url: req.url, headers: [...req.headers], body, ...extra });
+
+  if (reporter && !isRead(req.method) && !result.redirect && result.status >= 400) {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of result.res) {
+      chunks.push(chunk);
+      size += chunk.length;
+      if (size > 1024 * 1024) break; // an error page is never this large
+    }
+    const reply = Buffer.concat(chunks);
+    try {
+      const sent = Object.fromEntries([...req.headers].map(([k, v]) => [k.toLowerCase(), v]));
+      if (extra.origin) sent.origin = extra.origin;
+      if (extra.referer) sent.referer = extra.referer;
+      for (const [k, v] of Object.entries(extra.meta)) sent[k.toLowerCase()] = v;
+      reporter(describeFailure(req, sent, body || Buffer.alloc(0), result, reply), ses);
+    } catch { /* diagnostics must never break the request */ }
+    const decoded = Boolean(first(result.headers['content-encoding']));
+    return new Response(reply, {
+      status: result.status,
+      statusText: result.statusText || '',
+      headers: toHeaders(result.headers, { dropEncoding: decoded })
+    });
+  }
   return toResponse(result, req.method);
 }
 
@@ -377,7 +514,7 @@ class GameCache {
   }
 
   async handle(req) {
-    if (!this.eligible(req)) return passthrough(this.ses, req);
+    if (!this.eligible(req)) return passthrough(this.ses, req, this.origin);
 
     const entry = this.index.get(req.url);
     if (entry) {
@@ -408,10 +545,10 @@ class GameCache {
     }
 
     // Partial requests for files we don't have yet: let the server answer.
-    if (req.headers.get('range')) return passthrough(this.ses, req);
+    if (req.headers.get('range')) return passthrough(this.ses, req, this.origin);
 
     const headers = [...req.headers].filter(([k]) => !CONDITIONAL.has(k.toLowerCase()));
-    const result = await rawRequest(this.ses, { url: req.url, headers, ...sourceHeaders(req) });
+    const result = await rawRequest(this.ses, { url: req.url, headers, ...sourceHeaders(req, this.origin), meta: fetchMetadata(req, this.origin) });
     const kind = this.cacheable(result, req.url);
     if (!kind) return toResponse(result, 'GET');
 
@@ -463,4 +600,4 @@ class GameCache {
   }
 }
 
-module.exports = { GameCache, passthrough, kindOf, parseRange, sourceHeaders };
+module.exports = { GameCache, passthrough, kindOf, parseRange, sourceHeaders, fetchMetadata, describeFailure, setReporter };

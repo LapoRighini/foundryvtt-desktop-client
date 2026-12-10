@@ -85,3 +85,54 @@ assert.deepEqual(cache.sourceHeaders(page), { origin: 'https://f.example.com', r
 assert.deepEqual(cache.sourceHeaders({ ...page, method: 'GET', url: 'https://f.example.com/maps/a.webp' }), { referer: 'https://f.example.com/join' });
 assert.deepEqual(cache.sourceHeaders({ ...page, referrer: '' }), {});
 console.log('origin/referer ok');
+
+// A page that hides its referrer (policy no-referrer) still POSTs same-origin.
+const own = 'https://f.example.com';
+const hidden = { method: 'POST', url: `${own}/join`, referrer: '' };
+assert.deepEqual(cache.sourceHeaders(hidden, own), { origin: own });
+assert.deepEqual(cache.sourceHeaders({ ...hidden, method: 'GET' }, own), {});
+assert.deepEqual(cache.sourceHeaders({ ...hidden, url: 'https://cdn.example.net/x' }, own), {});
+console.log('origin fallback ok');
+
+const req = (method, url, referrer, headers = {}) => ({ method, url, referrer, headers: new Headers(headers) });
+const meta = (r) => cache.fetchMetadata(r, own);
+// fetch()/XHR POST of the join form
+assert.deepEqual(meta(req('POST', `${own}/join`, `${own}/join`, { 'content-type': 'application/json', accept: '*/*' })),
+  { 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Dest': 'empty' });
+assert.deepEqual(meta(req('POST', `${own}/join`, '', { accept: '*/*' })),
+  { 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Dest': 'empty' });
+// first page load (nothing before it) and a navigation from a page of the same site
+const nav = { accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'upgrade-insecure-requests': '1' };
+assert.deepEqual(meta(req('GET', `${own}/join`, '', nav)),
+  { 'Sec-Fetch-Site': 'none', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document', 'Sec-Fetch-User': '?1' });
+assert.deepEqual(meta(req('GET', `${own}/game`, `${own}/join`, nav)),
+  { 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' });
+// sub-resources
+assert.equal(meta(req('GET', `${own}/css/a.css`, `${own}/game`, { accept: 'text/css,*/*;q=0.1' }))['Sec-Fetch-Dest'], 'style');
+assert.equal(meta(req('GET', `${own}/maps/a.webp`, `${own}/game`, { accept: 'image/avif,image/webp,*/*' }))['Sec-Fetch-Dest'], 'image');
+assert.equal(meta(req('GET', `${own}/fonts/a.woff2`, `${own}/game`, { accept: '*/*' }))['Sec-Fetch-Dest'], 'font');
+assert.equal(meta(req('GET', `${own}/scripts/foundry.mjs`, `${own}/game`, { accept: '*/*' }))['Sec-Fetch-Dest'], 'script');
+assert.equal(meta(req('GET', `${own}/api/status`, `${own}/game`, { accept: '*/*' }))['Sec-Fetch-Mode'], 'cors');
+// other servers
+assert.equal(meta(req('GET', 'https://cdn.example.net/x.png', `${own}/game`, { accept: 'image/png' }))['Sec-Fetch-Site'], 'cross-site');
+// Only the game's own server gets "cors": it makes the network stack enforce CORS.
+assert.equal(meta(req('GET', 'https://cdn.example.net/lib.js', `${own}/game`, { accept: '*/*' }))['Sec-Fetch-Mode'], 'no-cors');
+assert.equal(meta(req('GET', 'https://cdn.example.net/data.json', `${own}/game`, { accept: '*/*' }))['Sec-Fetch-Mode'], 'no-cors');
+assert.equal(meta(req('GET', 'https://cdn.f.example.com/x.png', `${own}/game`, { accept: 'image/png' }))['Sec-Fetch-Site'], 'same-site');
+console.log('fetch metadata ok');
+
+const failed = cache.describeFailure(
+  { method: 'POST', url: `${own}/join?x=1` },
+  { 'content-type': 'application/json', origin: own, 'sec-fetch-mode': 'cors', 'user-agent': 'x' },
+  Buffer.from('{"userid":"abc","password":"hunter2","action":"join"}'),
+  { status: 400, statusText: 'Bad Request', headers: { 'content-type': ['application/json'], server: 'nginx' } },
+  Buffer.from('{"error":"  bad\n request "}')
+);
+assert.equal(failed.url, `${own}/join`);
+assert.deepEqual(failed.sent.bodyKeys, ['userid', 'password', 'action']);
+assert.equal(failed.sent.origin, own);
+assert.equal(failed.sent['user-agent'], undefined);
+assert.equal(failed.reply.server, 'nginx');
+assert.equal(failed.reply.body, '{"error":" bad request "}');
+assert.ok(!JSON.stringify(failed).includes('hunter2'), 'body values must never be reported');
+console.log('failure report ok');
