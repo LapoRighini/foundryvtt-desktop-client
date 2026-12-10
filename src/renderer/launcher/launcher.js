@@ -18,6 +18,7 @@ const ICONS = {
   broom: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4 20 10M8 10l6 6M3 21l5-11 6 6z"/></svg>',
   play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.2-6.5a1 1 0 0 0 0-1.8L9.5 4.6A1 1 0 0 0 8 5.5z"/></svg>',
   rocket: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15c-1.5 1.3-2 5-2 5s3.7-.5 5-2c.7-.8.7-2.1-.1-2.9a2.1 2.1 0 0 0-2.9-.1z"/><path d="M12 15 9 12a22 22 0 0 1 2-4A12.9 12.9 0 0 1 22 2c0 2.7-.8 7.5-6 11a22.4 22.4 0 0 1-4 2z"/><path d="M9 12H4s.6-3 2-4c1.6-1.1 5 0 5 0M12 15v5s3-.6 4-2c1.1-1.6 0-5 0-5"/></svg>',
+  download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>',
   disk: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/><path d="M6 16h.01M10 16h.01"/></svg>',
   setup: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 4v5"/></svg>'
 };
@@ -495,6 +496,50 @@ function confirmDialog(text, okLabel) {
 }
 
 // ---------------------------------------------------------------------------
+// Updates
+// ---------------------------------------------------------------------------
+
+let update = null;
+
+function updateStatusText(st) {
+  return tr(`updateStatus_${st.status}`, {
+    current: st.current,
+    version: st.version || '',
+    percent: st.percent || 0,
+    error: st.error || ''
+  });
+}
+
+function renderUpdate(st) {
+  update = st;
+  const status = $('#update-status');
+  if (status) status.textContent = updateStatusText(st);
+
+  const banner = $('#update-banner');
+  const actions = $('#update-actions');
+  const show = ['available', 'downloading', 'ready'].includes(st.status);
+  banner.hidden = !show;
+  if (!show) return;
+  $('#update-title').textContent = updateStatusText(st);
+  const linux = st.kind === 'deb' || st.kind === 'pacman';
+  let hint = '';
+  const buttons = [];
+  if (!st.selfUpdating) {
+    hint = tr('updateManualHint', { kind: tr(`updateKind_${st.kind}`) });
+    buttons.push(el('button', { class: 'btn primary small', type: 'button', onclick: () => api.updater.install() }, [tr('updateOpenPage')]));
+  } else if (st.status === 'available') {
+    buttons.push(el('button', { class: 'btn primary small', type: 'button', onclick: () => api.updater.download() }, [icon('download'), tr('updateDownload')]));
+  } else if (st.status === 'ready') {
+    hint = tr(linux ? 'updateReadyHintManual' : 'updateReadyHintAuto');
+    buttons.push(el('button', { class: 'btn primary small', type: 'button', onclick: () => api.updater.install() }, [tr(linux ? 'updateInstall' : 'updateRestart')]));
+  }
+  $('#update-hint').textContent = hint;
+  $('#update-hint').hidden = !hint;
+  actions.replaceChildren(...buttons);
+  banner.classList.toggle('busy', st.status === 'downloading');
+}
+
+// ---------------------------------------------------------------------------
 // Boot
 // ---------------------------------------------------------------------------
 
@@ -526,6 +571,11 @@ function wire() {
     }
   });
   api.onRefresh(loadServers);
+  api.onUpdaterState(renderUpdate);
+  $('#btn-update-check').addEventListener('click', async (e) => {
+    e.currentTarget.disabled = true;
+    try { renderUpdate(await api.updater.check()); } finally { e.currentTarget.disabled = false; }
+  });
   setInterval(() => { if (!document.hidden && !document.querySelector('dialog[open]')) refreshAll(); }, 60_000);
 }
 
@@ -534,6 +584,7 @@ async function boot() {
   S = info.strings;
   applyStrings();
   wire();
+  renderUpdate(await api.updater.get());
   await loadServers();
   const first = document.querySelector('.world');
   if (first) first.focus();

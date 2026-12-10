@@ -61,6 +61,7 @@ jobs:
             dist/*.pacman
             dist/*.tar.gz
             dist/*.exe
+            dist/*.blockmap
             dist/latest*.yml
 
   release:
@@ -92,5 +93,6 @@ jobs:
             dist/*.pacman
             dist/*.tar.gz
             dist/*.exe
+            dist/*.blockmap
             dist/latest*.yml
             dist/SHA256SUMS.txt

@@ -20,6 +20,17 @@ contextBridge.exposeInMainWorld('fvtt', {
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
   relaunch: () => ipcRenderer.invoke('app:relaunch'),
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
+  updater: {
+    get: () => ipcRenderer.invoke('updater:get'),
+    check: () => ipcRenderer.invoke('updater:check'),
+    download: () => ipcRenderer.invoke('updater:download'),
+    install: () => ipcRenderer.invoke('updater:install')
+  },
+  onUpdaterState: (callback) => {
+    const listener = (_e, state) => callback(state);
+    ipcRenderer.on('updater:state', listener);
+    return () => ipcRenderer.removeListener('updater:state', listener);
+  },
   onRefresh: (callback) => {
     const listener = () => callback();
     ipcRenderer.on('launcher:refresh', listener);

@@ -16,7 +16,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   startFullscreen: false,
   autoConnectLast: false,
   localInstall: true,
-  autoInstallWorld: true
+  autoInstallWorld: true,
+  autoUpdate: true
 });
 
 // Settings that only take effect after a restart (applied before app ready).

@@ -24,6 +24,12 @@
     </div>
   </header>
 
+  <div id="update-banner" class="update-banner" role="status" hidden>
+    <span class="ico" data-icon="download"></span>
+    <div class="update-text"><strong id="update-title"></strong><small id="update-hint"></small></div>
+    <div class="update-actions" id="update-actions"></div>
+  </div>
+
   <main>
     <div id="server-list" class="server-list" aria-live="polite"></div>
 
@@ -151,6 +157,16 @@
         <input type="checkbox" name="autoInstallWorld">
         <span><span data-i18n="autoInstallWorld"></span><small class="hint" data-i18n="autoInstallWorldHint"></small></span>
       </label>
+
+      <h4 data-i18n="updates"></h4>
+      <label class="check">
+        <input type="checkbox" name="autoUpdate">
+        <span><span data-i18n="autoUpdate"></span><small class="hint" data-i18n="autoUpdateHint"></small></span>
+      </label>
+      <div class="update-row">
+        <span id="update-status"></span>
+        <button class="btn small" type="button" id="btn-update-check" data-i18n="updateCheck"></button>
+      </div>
 
       <h4 data-i18n="behaviour"></h4>
       <label class="check">

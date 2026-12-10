@@ -20,6 +20,7 @@ const i18n = require('./i18n');
 const netUtils = require('./net-utils');
 const { GameCache, setReporter } = require('./game-cache');
 const worldAdmin = require('./world-admin');
+const updates = require('./updater');
 
 const { t } = i18n;
 const SRC = path.join(__dirname, '..');
@@ -685,6 +686,9 @@ function buildGameMenu(win) {
     },
     { label: t('menuDevTools'), accelerator: 'F12', click: () => wc.toggleDevTools() },
     { type: 'separator' },
+    ...(updates.getState().status === 'ready'
+      ? [{ label: t('menuUpdate', { version: updates.getState().version }), click: () => updates.install() }]
+      : []),
     { label: t('menuAbout'), click: () => showAbout(win) },
     { label: t('menuQuit'), accelerator: 'CmdOrCtrl+Q', click: () => app.quit() }
   ]);
@@ -873,6 +877,11 @@ function registerIpc() {
     return { settings, restartNeeded, languageChanged };
   }));
 
+  ipcMain.handle('updater:get', guard(() => updates.getState()));
+  ipcMain.handle('updater:check', guard(() => updates.check()));
+  ipcMain.handle('updater:download', guard(() => updates.download()));
+  ipcMain.handle('updater:install', guard(() => updates.install()));
+
   ipcMain.handle('app:relaunch', guard(() => {
     app.relaunch();
     app.quit();
@@ -957,6 +966,13 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setSpellCheckerEnabled(false);
     storageInfo();
     registerIpc();
+    updates.init({
+      autoDownload: () => store.getSettings().autoUpdate,
+      translate: t,
+      onState: (s) => {
+        if (launcher && !launcher.isDestroyed()) launcher.webContents.send('updater:state', s);
+      }
+    });
     openFromArgvOrDefault(process.argv, true);
   });
 

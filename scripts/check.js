@@ -136,3 +136,10 @@ assert.equal(failed.reply.server, 'nginx');
 assert.equal(failed.reply.body, '{"error":" bad request "}');
 assert.ok(!JSON.stringify(failed).includes('hunter2'), 'body values must never be reported');
 console.log('failure report ok');
+
+const upd = require('../src/main/updater');
+assert.equal(upd.compareVersions('1.2.0', '1.1.2'), 1);
+assert.equal(upd.compareVersions('v1.1.2', '1.1.2'), 0);
+assert.equal(upd.compareVersions('1.10.0', '1.9.9'), 1);
+assert.equal(upd.compareVersions('1.2.0', '1.2.1'), -1);
+console.log('updater ok');
