@@ -61,6 +61,7 @@ jobs:
             dist/*.pacman
             dist/*.tar.gz
             dist/*.exe
+            dist/*.msi
             dist/*.blockmap
             dist/latest*.yml
 
@@ -79,7 +80,7 @@ jobs:
 
       - name: Checksums
         working-directory: dist
-        run: sha256sum *.AppImage *.deb *.pacman *.tar.gz *.exe > SHA256SUMS.txt
+        run: sha256sum *.AppImage *.deb *.pacman *.tar.gz *.exe *.msi > SHA256SUMS.txt
 
       - uses: softprops/action-gh-release@v3
         with:
@@ -93,6 +94,7 @@ jobs:
             dist/*.pacman
             dist/*.tar.gz
             dist/*.exe
+            dist/*.msi
             dist/*.blockmap
             dist/latest*.yml
             dist/SHA256SUMS.txt

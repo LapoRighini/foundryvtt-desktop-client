@@ -65,11 +65,16 @@ function emit(patch) {
   try { listener({ ...state }); } catch { /* window gone */ }
 }
 
-/** nsis | portable | appimage | deb | pacman | aur | archive | dev | other */
+/** nsis | msi | portable | appimage | deb | pacman | aur | archive | dev | other */
 function detectKind() {
   if (process.env.FVTT_UPDATE_KIND) return process.env.FVTT_UPDATE_KIND; // tests
   if (!app.isPackaged) return 'dev';
-  if (process.platform === 'win32') return process.env.PORTABLE_EXECUTABLE_DIR ? 'portable' : 'nsis';
+  if (process.platform === 'win32') {
+    if (process.env.PORTABLE_EXECUTABLE_DIR) return 'portable';
+    // The NSIS installer leaves its uninstaller next to the app; MSI doesn't.
+    const dir = path.dirname(process.execPath);
+    return fs.existsSync(path.join(dir, `Uninstall ${app.getName()}.exe`)) ? 'nsis' : 'msi';
+  }
   if (process.platform !== 'linux') return 'other';
   if (process.env.APPIMAGE) return 'appimage';
   if (fs.existsSync('/var/lib/dpkg/info/fvtt-desktop-client.list')) return 'deb';

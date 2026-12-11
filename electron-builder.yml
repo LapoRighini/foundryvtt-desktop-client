@@ -97,6 +97,8 @@ win:
       arch: [x64]
     - target: portable
       arch: [x64]
+    - target: msi
+      arch: [x64]
 
 nsis:
   artifactName: ${name}-${version}-setup-x64.${ext}
@@ -112,6 +114,18 @@ nsis:
 
 portable:
   artifactName: ${name}-${version}-portable-x64.${ext}
+
+# For system-wide installs and company deployment (GPO, Intune, SCCM).
+# The upgrade code comes from appId, so a newer MSI replaces an older one.
+# electron-updater can't update MSI installs: they get a download notice.
+msi:
+  artifactName: ${name}-${version}-x64.${ext}
+  perMachine: true
+  oneClick: true
+  runAfterFinish: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: FVTT Desktop Client
 
 publish:
   provider: github

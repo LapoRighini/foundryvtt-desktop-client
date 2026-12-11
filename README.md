@@ -29,7 +29,7 @@ Pick a world from your servers and play. The game runs on your computer, with it
 
 ### Automatic updates
 - Installed copies update themselves from the GitHub releases: the Windows installer and the AppImage download in the background and install when you close the app; `.deb` and `.pacman` packages download in the background and install from the world chooser (your system asks for the administrator password).
-- The portable Windows exe, the `tar.gz` archive and the AUR package can't replace themselves: the client tells you when a new release is out and opens its download page.
+- The MSI package, the portable Windows exe, the `tar.gz` archive and the AUR package can't replace themselves: the client tells you when a new release is out and opens its download page.
 - Checks run at startup and every 6 hours; automatic download can be turned off in the settings. Details are logged to `logs/updater.log`.
 
 ### Desktop app comforts
@@ -52,10 +52,12 @@ Download the packages from the [Releases](../../releases) page.
 | Any Linux | `fvtt-desktop-client-<version>-x86_64.AppImage` | `chmod +x *.AppImage && ./fvtt-desktop-client-*.AppImage` |
 | Windows 10/11 (installer) | `fvtt-desktop-client-<version>-setup-x64.exe` | double-click |
 | Windows (no installation) | `fvtt-desktop-client-<version>-portable-x64.exe` | double-click |
+| Windows (MSI, all users) | `fvtt-desktop-client-<version>-x64.msi` | double-click, or `msiexec /i fvtt-desktop-client-<version>-x64.msi /qn` |
 
 Notes:
 
 - **Windows SmartScreen**: the executables are not signed, so Windows may show "Windows protected your PC". Click *More info → Run anyway*.
+- **MSI**: installs for every user of the PC (needs administrator rights) and suits company deployment with GPO, Intune or SCCM. A newer MSI replaces the installed one. MSI installs don't update themselves: the client tells you when a new release is out. Don't install both the MSI and the `setup.exe` on the same PC.
 - **AppImage on Ubuntu 24.04+**: AppArmor blocks Chromium's sandbox for AppImages. Use the `.deb` (it installs an AppArmor profile) or start the AppImage with `--no-sandbox`.
 - **Arch, AUR**: `packaging/aur/` contains a `PKGBUILD` (`fvtt-desktop-client-bin`) built from the release tarball: `cd packaging/aur && makepkg -si`. It works once the repository is public.
 - On Linux desktops without a keyring (i3, Sway, Hyprland…) passwords are stored with weak protection and the app says so. Install `gnome-keyring` or `kwallet` for real encryption.

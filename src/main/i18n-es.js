@@ -122,6 +122,7 @@ module.exports = {
   updateReadyHintManual: 'El sistema te pedirá la contraseña de administrador.',
   updateManualHint: 'Esta copia ({kind}) no se actualiza sola: descarga el paquete nuevo.',
   updateKind_portable: 'versión portable',
+  updateKind_msi: 'paquete MSI',
   updateKind_archive: 'archivo tar.gz',
   updateKind_aur: 'paquete AUR, actualízalo con tu asistente de AUR',
   updateKind_dev: 'desarrollo',
