@@ -14,7 +14,7 @@ files:
   - LICENSE
 
 asar: true
-electronLanguages: [en-US, it]
+electronLanguages: [en-US, it, es, es-419]
 
 # ---------------------------------------------------------------- Linux
 linux:
@@ -108,7 +108,7 @@ nsis:
   createStartMenuShortcut: true
   shortcutName: FVTT Desktop Client
   deleteAppDataOnUninstall: false
-  installerLanguages: [it_IT, en_US]
+  installerLanguages: [it_IT, en_US, es_ES]
 
 portable:
   artifactName: ${name}-${version}-portable-x64.${ext}

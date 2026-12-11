@@ -39,7 +39,7 @@ Pick a world from your servers and play. The game runs on your computer, with it
 - Graphics settings: hardware acceleration, ignore Chromium's GPU blocklist (helps on Linux), unlocked frame rate, force X11 on Wayland.
 - Music and sounds start right away, without the browser's "click to enable audio".
 - Optional acceptance of a self-signed certificate, per server and only for that host.
-- Interface in English and Italian.
+- Interface in English, Italian and Spanish (automatic from the system language, or chosen in the settings).
 
 ## Installation
 

@@ -64,6 +64,17 @@ const it = Object.keys(require('../src/main/i18n').dictionary());
 i18n.setLocale('it');
 const missing = it.filter((k) => i18n.t(k) === k);
 assert.deepEqual(missing, [], `missing strings: ${missing.join(', ')}`);
+// Every language has every key, with the same {placeholders}.
+const en = (() => { i18n.setLocale('en'); return require('../src/main/i18n').dictionary(); })();
+const es = require('../src/main/i18n-es');
+const holes = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
+for (const k of Object.keys(en)) {
+  assert.ok(k in es, `es missing ${k}`);
+  assert.equal(holes(es[k]), holes(en[k]), `es placeholders differ in ${k}`);
+}
+i18n.setLocale('auto', 'es-ES');
+assert.equal(i18n.getLocale(), 'es');
+assert.equal(i18n.t('play'), 'Jugar');
 console.log('i18n ok');
 
 const cache = require('../src/main/game-cache');

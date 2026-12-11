@@ -400,7 +400,8 @@ const STRINGS = {
     retry: 'Retry',
     backToList: 'Back to list',
     aboutText: 'Version {version}\nElectron {electron} · Chromium {chrome}\n\nUnofficial client for Foundry Virtual Tabletop.\nFoundry Virtual Tabletop is a trademark of Foundry Gaming LLC.'
-  }
+  },
+  es: require('./i18n-es')
 };
 
 let current = 'en';
@@ -408,7 +409,9 @@ let current = 'en';
 function resolveLocale(pref, systemLocale) {
   if (pref && pref !== 'auto' && STRINGS[pref]) return pref;
   const sys = String(systemLocale || '').toLowerCase();
-  return sys.startsWith('it') ? 'it' : 'en';
+  if (sys.startsWith('it')) return 'it';
+  if (sys.startsWith('es')) return 'es';
+  return 'en';
 }
 
 function setLocale(pref, systemLocale) {
